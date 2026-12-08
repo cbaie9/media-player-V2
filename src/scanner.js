@@ -26,6 +26,11 @@ const {
  *     IMAGE_EXTENSIONS) est détecté. Si plusieurs variantes existent,
  *     la priorité suit IMAGE_EXTENSIONS. Résultat exposé sous la forme
  *     `{ file, realFile, ext }` sur l'objet série (ou null).
+ *
+ * V1.5.5 — slug réservé :
+ *     un dossier disque nommé `all-comics` à la racine est ignoré +
+ *     warning `slug_reserve` (la série virtuelle All Comics est calculée
+ *     dynamiquement, pas depuis le disque).
  */
 
 const EXT_PRIORITY_INDEX = Object.fromEntries(
@@ -50,6 +55,9 @@ const COVER_BASENAME = 'cover';
 const COVER_PREFIX = COVER_BASENAME + '.';
 const IMAGE_EXT_SET = new Set(IMAGE_EXTENSIONS);
 
+// ─── V1.5.5 — slugs réservés ─────────────────────────────────────────
+const RESERVED_SERIE_SLUGS = Object.freeze(new Set(['all-comics']));
+
 function isAdminFolder(folder) {
   return folder === FOLDER_COMICS_ADMIN || folder === FOLDER_IMG_ADMIN;
 }
@@ -66,6 +74,8 @@ const REASONS = Object.freeze({
   NUMERO_INVALIDE: 'numero_invalide',
   FICHIER_ILLISIBLE: 'fichier_illisible',
   DOSSIER_IGNORE: 'dossier_ignore',
+  // V1.5.5
+  SLUG_RESERVE: 'slug_reserve',
 });
 
 function extPriority(ext) {
@@ -79,19 +89,6 @@ function pushWarning(warnings, relPath, reason, note) {
 /**
  * Scanne un dossier `comics/`, `comics_admin/`, `img/` ou `img_admin/`
  * d'une série.
- *
- * A3 : dédoublonnage par priorité d'extension (image avant video).
- * A4 : normalisation lowercase sur le nom de fichier avant tout traitement.
- * A5 : les symlinks sont ignorés silencieusement (aucun warning).
- * V1.1 : chaque page porte `hasVideo` (bool), chaque comics aussi.
- * V1.2 : chaque comics porte `folder` + `adminOnly`.
- * V1.5.2 : .jxl et .avif acceptés comme images.
- * V1.5.3 :
- *   - liste des extensions dérivée de `utils/extensions.js`
- *   - chaque page porte `realFile` (casse réelle sur disque) en plus
- *     de `file` (lowercase, clé logique). Nécessaire pour servir le
- *     fichier sur un FS case-sensitive (Linux) quand le nom sur
- *     disque contient des majuscules (ex : `AxF2-0007.JXL`).
  */
 function scanFolder(dirAbs, dirRel, folderName, warnings) {
   if (!fs.existsSync(dirAbs)) return [];
@@ -213,21 +210,6 @@ function scanFolder(dirAbs, dirRel, folderName, warnings) {
 
 /**
  * V1.5.3 — Détecte le fichier `cover.<ext>` à la racine d'une série.
- *
- * Règles :
- *   - préfixe `cover.` insensible à la casse
- *   - extension ∈ IMAGE_EXTENSIONS (les vidéos sont exclues)
- *   - priorité d'extension selon l'ordre de IMAGE_EXTENSIONS
- *   - les symlinks sont ignorés
- *   - les fichiers commençant par `.` sont ignorés
- *   - si plusieurs variantes existent, un warning `nom_non_conforme`
- *     est émis avec une note explicite (mais la sélection reste
- *     déterministe)
- *
- * @param {string} serieRootAbs   - chemin absolu du dossier série
- * @param {string} serieRelName   - nom de la série (relatif, pour warnings)
- * @param {Array<object>} warnings - accumulateur
- * @returns {{ file: string, realFile: string, ext: string } | null}
  */
 function detectCover(serieRootAbs, serieRelName, warnings) {
   let entries;
@@ -361,6 +343,12 @@ function scanRoot({ rootDir }) {
     if (!entry.isDirectory()) continue;
     if (entry.name.startsWith('.')) continue;
 
+    // V1.5.5 — slug réservé (série virtuelle « all-comics »)
+    if (RESERVED_SERIE_SLUGS.has(entry.name.toLowerCase())) {
+      pushWarning(warnings, entry.name, REASONS.SLUG_RESERVE);
+      continue;
+    }
+
     const serieName = entry.name.toLowerCase();
     const serieRoot = path.join(realRoot, entry.name);
 
@@ -416,6 +404,7 @@ module.exports = {
   writeWarningsLog,
   REASONS,
   EXT_PRIORITY,       // ré-export pour compat (tests existants)
+  RESERVED_SERIE_SLUGS, // V1.5.5
   FOLDER_COMICS,
   FOLDER_COMICS_ADMIN,
   FOLDER_IMG,

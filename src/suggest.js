@@ -2,31 +2,27 @@
 
 /**
  * Algorithme de suggestion de fin de comics (cf. §5 du CDC V1,
- * étendu V1.2).
+ * étendu V1.2 puis V1.5.5).
  *
  *  Entrée : comics courant C (folder F, name N), série S, rôle R
- *  Sortie : liste de 6 comics (ou moins) de la MÊME série S,
- *           dans la MÊME base de dossier que C
- *           (base 'comics' si C est dans 'comics' ou 'comics_admin',
- *            base 'img'    si C est dans 'img'    ou 'img_admin')
+ *  Sortie : liste de 6 comics (ou moins)
  *
- *  V1.2 — Règles de visibilité :
- *    - reader : pool = uniquement le folder normal ('comics' ou 'img')
- *    - admin  : pool = folder normal + folder admin
- *               (les 2 dossiers se recommandent entre eux)
+ *  Mode normal (défaut) :
+ *    MÊME série S, MÊME base (comics/img) que C.
+ *    - reader : pool = folder normal uniquement
+ *    - admin  : pool = folder normal + folder admin (les 2 croisent)
  *
- *  Étapes :
- *    1. Construire le pool P = comics de la série S dans la base B,
- *       filtrés selon le rôle
- *    2. Retirer C de P (par identité (folder, name))
- *    3. Si P vide → []
- *    4. Mélanger P (Fisher-Yates)
- *    5. Prendre les 6 premiers (ou tous si P < 6)
+ *  Mode global (V1.5.5, `global: true`) :
+ *    TOUTES les séries, TOUS les comics de la MÊME base (comics/img)
+ *    que C, filtrés par rôle. Utilisé quand la lecture a été initiée
+ *    depuis la série virtuelle « All Comics ».
+ *    Chaque suggestion porte `serie` (série d'origine) pour que le
+ *    client puisse construire le lien lecteur correct.
  *
- *  Contraintes :
- *    - Jamais de traversée entre la base comics et la base img
- *    - Jamais de traversée entre séries
- *    - Le folder admin-only est exclu pour un reader
+ *  Contraintes communes :
+ *    - Jamais de traversée entre comics et img
+ *    - Jamais de suggestion du comics courant
+ *    - Folder admin-only exclu pour un reader
  */
 
 /**
@@ -81,25 +77,101 @@ function baseFolderOf(folder) {
 }
 
 /**
- * Suggestion de haut niveau : à partir de la structure complète du store,
- * retourne jusqu'à `count` suggestions pour un comics donné.
+ * V1.5.5 — Projette un comics interne vers le format de suggestion exposé.
+ * @param {object} c
+ * @param {string|null} [serieName] - ajouté si fourni
+ */
+function toSuggestion(c, serieName) {
+  const out = {
+    name: c.name,
+    folder: c.folder,
+    adminOnly: c.adminOnly === true,
+    pageCount: c.pages.length,
+    cover: c.pages.length > 0 ? c.pages[0].file : null,
+    hasVideo: c.hasVideo === true,
+  };
+  if (serieName) out.serie = serieName;
+  return out;
+}
+
+/**
+ * V1.5.5 — Mode global : pool = tous les comics de la base demandée,
+ * toutes séries confondues, filtrés par rôle, hors comics courant.
+ *
+ * @param {object} params
+ * @param {object} params.series
+ * @param {'comics'|'img'} params.base
+ * @param {string} params.currentSerie
+ * @param {'comics'|'comics_admin'|'img'|'img_admin'} params.currentFolder
+ * @param {string} params.currentName
+ * @param {'reader'|'admin'} params.role
+ * @param {number} params.count
+ * @param {() => number} params.random
+ */
+function suggestGlobal({
+  series,
+  base,
+  currentSerie,
+  currentFolder,
+  currentName,
+  role,
+  count,
+  random,
+}) {
+  const pool = [];
+  const serieNames = Object.keys(series).sort();
+
+  for (const sName of serieNames) {
+    const s = series[sName];
+    if (!s) continue;
+    // Une série admin-only est invisible pour un reader
+    if (role !== 'admin' && s.adminOnly) continue;
+
+    const list = s[base] || [];
+    for (const c of list) {
+      if (c.adminOnly && role !== 'admin') continue;
+      // Exclure le comics courant par triplet (serie, folder, name)
+      if (
+        sName === currentSerie &&
+        c.folder === currentFolder &&
+        c.name === currentName
+      ) {
+        continue;
+      }
+      pool.push({ comic: c, serie: sName });
+    }
+  }
+
+  if (pool.length === 0) return [];
+
+  // Mélange + take
+  shuffle(pool, random);
+  const picks = pool.slice(0, Math.min(count, pool.length));
+  return picks.map((p) => toSuggestion(p.comic, p.serie));
+}
+
+/**
+ * Suggestion de haut niveau.
  *
  * V1.2 :
  *   - `count` par défaut = 6
- *   - cross-dossier admin : pour un admin, le pool couvre le folder normal
- *     ET le folder admin de la même base
- *   - exclusion du courant par identité (folder, name) pour éviter les
- *     collisions entre 'comics' et 'comics_admin'
+ *   - cross-dossier admin pour un admin (normal + admin croisent)
+ *   - exclusion du courant par identité (folder, name)
+ *
+ * V1.5.5 :
+ *   - `global: true` → pool cross-série (voir suggestGlobal)
+ *   - en mode global, chaque suggestion porte `serie`
  *
  * @param {object} params
- * @param {object} params.series     - Structure complète { serieName: { adminOnly, comics: [], img: [] } }
- * @param {string} params.serieName  - Nom de la série (lowercase)
- * @param {'comics'|'comics_admin'|'img'|'img_admin'} params.folder - Dossier du comics courant
- * @param {string} params.currentName - Nom du comics courant (pour exclusion)
+ * @param {object} params.series     - { serieName: { adminOnly, comics: [], img: [] } }
+ * @param {string} params.serieName  - Nom de la série du comics courant
+ * @param {'comics'|'comics_admin'|'img'|'img_admin'} params.folder
+ * @param {string} params.currentName
  * @param {'reader'|'admin'} [params.role='reader']
  * @param {number} [params.count=6]
  * @param {() => number} [params.random]
- * @returns {Array<{ name: string, folder: string, adminOnly: boolean, pageCount: number, cover: string|null, hasVideo: boolean }>}
+ * @param {boolean} [params.global=false] - V1.5.5 : pool cross-série
+ * @returns {Array<object>}
  *
  * @throws {Error} si serieName inconnu ou folder invalide
  */
@@ -111,6 +183,7 @@ function suggestForComics({
   role = 'reader',
   count = 6,
   random = Math.random,
+  global: isGlobal = false,
 }) {
   if (!series || typeof series !== 'object') {
     throw new Error('suggestForComics: series est requis');
@@ -132,11 +205,25 @@ function suggestForComics({
   }
 
   const base = baseFolderOf(folder); // 'comics' ou 'img'
+
+  // V1.5.5 — Mode global : pool cross-série
+  if (isGlobal) {
+    return suggestGlobal({
+      series,
+      base,
+      currentSerie: serieName,
+      currentFolder: folder,
+      currentName,
+      role,
+      count,
+      random,
+    });
+  }
+
+  // Mode normal : pool de la série courante
   const list = serie[base] || [];
 
   // V1.2 : filtre par rôle
-  //   - reader : uniquement les comics non-admin
-  //   - admin  : tous les comics de la base (normal + admin)
   const visible = list.filter((c) => {
     if (!c.adminOnly) return true;
     return role === 'admin';
@@ -150,15 +237,8 @@ function suggestForComics({
     random
   );
 
-  // Normalisation de la sortie
-  return picks.map((c) => ({
-    name: c.name,
-    folder: c.folder,
-    adminOnly: c.adminOnly === true,
-    pageCount: c.pages.length,
-    cover: c.pages.length > 0 ? c.pages[0].file : null,
-    hasVideo: c.hasVideo === true,
-  }));
+  // Normalisation de la sortie (pas de `serie` en mode normal)
+  return picks.map((c) => toSuggestion(c));
 }
 
 module.exports = {
@@ -166,4 +246,5 @@ module.exports = {
   pickSuggestions,
   suggestForComics,
   baseFolderOf,
+  toSuggestion,   // V1.5.5
 };

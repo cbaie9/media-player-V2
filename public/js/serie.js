@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * serie.js — page « Série » (V1.2).
+ * serie.js — page « Série » (V1.2 → V1.5.5).
  *
  * Implémente :
  *  - Recherche live scopée à la série (A1-A12) + debounce 250 ms (A4)
@@ -19,6 +19,18 @@
  *  - Le lien de chaque carte porte le `folder` réel (comics / comics_admin
  *    / img / img_admin) pour construire l'URL lecteur correcte
  *  - `?tab=` est lu au chargement et réécrit à chaque changement d'onglet
+ *
+ * V1.5.5 :
+ *  - Tri aléatoire (mode 'random') : shuffle Fisher-Yates côté client,
+ *    stable par session et par onglet (shuffleCache), nouveau shuffle
+ *    à chaque F5.
+ *  - Détection de la série virtuelle « all-comics » :
+ *      * Titre « All Comics <badge Tous> »
+ *      * Chaque carte porte `c.serie` (série d'origine) et affiche un hint
+ *      * Les liens lecteur propagent `?from=all-comics`
+ *      * Le rendu de vignette utilise `c.serie || serie` pour les URLs média
+ *  - Le tri aléatoire reste compatible avec les filtres et la recherche
+ *    (les items filtrés conservent l'ordre mélangé).
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const parts = window.location.pathname.split('/').filter(Boolean);
@@ -28,8 +40,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  document.getElementById('serie-title').textContent = serie;
-  document.title = serie + ' · Media Player V2';
+  const isAllComics = serie === 'all-comics';
+
+  // V1.5.5 — Titre (badge « Tous » si série virtuelle)
+  if (isAllComics) {
+    document.getElementById('serie-title').innerHTML =
+      'All Comics <span class="badge-virtual">Tous</span>';
+    document.title = 'All Comics · Media Player V2';
+  } else {
+    document.getElementById('serie-title').textContent = serie;
+    document.title = serie + ' · Media Player V2';
+  }
 
   // V1.2 — Attendre la résolution du rôle avant le rendu
   if (window.__meReady) {
@@ -62,6 +83,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   let min = filterLib.DEFAULT_MIN;
   let max = filterLib.DEFAULT_MAX;
   let sort = filterLib.DEFAULT_SORT;
+
+  // V1.5.5 — Cache de shuffle par onglet, null = pas encore mélangé.
+  // Invalidé uniquement au chargement de la page (F5) — ou si la liste
+  // brute change de longueur (rescan pendant la session, R3).
+  const shuffleCache = { comics: null, img: null };
 
   // --- V1.2 : helpers onglets -------------------------------------------
 
@@ -188,6 +214,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     sort = sortSelect.value;
   }
 
+  // --- V1.5.5 : shuffle --------------------------------------------------
+
+  /**
+   * Renvoie la source à utiliser pour le rendu de l'onglet demandé.
+   *
+   * - Si sort !== 'random' : liste brute inchangée.
+   * - Si sort === 'random' : retourne le tableau mélangé et mémorisé
+   *   dans shuffleCache[tab]. Le shuffle est fait une seule fois par
+   *   session de page et par onglet. On re-shuffle si la longueur de
+   *   la liste brute a changé (cas rare : rescan pendant la session).
+   *
+   * @param {'comics'|'img'} tab
+   * @returns {Array<object>}
+   */
+  function getRenderSource(tab) {
+    const raw = rawListFor(tab);
+    if (sort !== 'random') return raw;
+
+    const cached = shuffleCache[tab];
+    if (!cached || cached.length !== raw.length) {
+      // window.shuffleArray est exposé par shuffle.js (script chargé avant)
+      const shuffled = (typeof window.shuffleArray === 'function')
+        ? window.shuffleArray(raw)
+        : raw.slice();
+      shuffleCache[tab] = shuffled;
+      return shuffled;
+    }
+    return cached;
+  }
+
   // --- Rendu -------------------------------------------------------------
 
   function pageWord(n) {
@@ -198,17 +254,20 @@ document.addEventListener('DOMContentLoaded', async () => {
    * Construit la vignette d'un comics.
    *
    * V1.2 : `c.folder` est le folder RÉEL ('comics', 'comics_admin',
-   * 'img', 'img_admin'). C'est ce folder qui sert à construire l'URL
-   * média et la clé de cache des vignettes vidéo.
+   * 'img', 'img_admin').
+   *
+   * V1.5.5 : `c.serie` (optionnel) porte la série d'origine — utilisé
+   * pour construire les URLs média sur la page All Comics.
    */
   function renderThumb(c) {
+    const linkSerie = c.serie || serie;
     const cover = c.cover
-      ? api.mediaUrl(serie, c.folder, c.cover)
+      ? api.mediaUrl(linkSerie, c.folder, c.cover)
       : api.placeholder();
 
     if (c.hasVideo && c.cover) {
-      const videoUrl = api.mediaUrl(serie, c.folder, c.cover);
-      const relKey = api.mediaRelKey(serie, c.folder, c.cover);
+      const videoUrl = api.mediaUrl(linkSerie, c.folder, c.cover);
+      const relKey = api.mediaRelKey(linkSerie, c.folder, c.cover);
       return (
         '<img class="thumb thumb-video" ' +
         'src="' + api.videoPlaceholder() + '" ' +
@@ -251,7 +310,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    const source = rawListFor(activeTab);
+    // V1.5.5 : source = brute ou mélangée selon `sort`
+    const source = getRenderSource(activeTab);
 
     // Onglet vide alors que l'autre ne l'est pas (ne devrait plus arriver
     // grâce à pickInitialTab, mais on sécurise)
@@ -289,15 +349,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         '<li class="empty">Aucun élément dans « ' + activeTab + ' ».</li>';
     } else {
       const html = items.map((c) => {
-        // V1.2 — lien avec le folder réel
+        // V1.5.5 — sur All Comics, `c.serie` porte la série d'origine
+        const linkSerie = c.serie || serie;
+        const linkSuffix = isAllComics ? '?from=all-comics' : '';
         const link =
           '/reader/' +
-          encodeURIComponent(serie) +
+          encodeURIComponent(linkSerie) +
           '/' +
           encodeURIComponent(c.folder) +
           '/' +
-          encodeURIComponent(c.name);
+          encodeURIComponent(c.name) +
+          linkSuffix;
         const lock = api.lockBadge(c.adminOnly === true);
+        // V1.5.5 — hint « série d'origine » uniquement sur All Comics
+        const serieHint =
+          isAllComics && c.serie
+            ? '<p class="serie-hint">' + api.escapeHtml(c.serie) + '</p>'
+            : '';
         return [
           '<li class="card">',
           '  <a href="' + link + '">',
@@ -305,6 +373,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           '    <div class="meta">',
           '      <h3>' + api.escapeHtml(c.name) + lock + '</h3>',
           '      <p>' + c.pageCount + ' ' + pageWord(c.pageCount) + '</p>',
+          serieHint,
           '    </div>',
           '  </a>',
           '</li>',
@@ -396,9 +465,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     data = await api.getJSON('/api/series/' + encodeURIComponent(serie));
   } catch (e) {
     // V1.2 — 404 possible si série admin-only ouverte par un reader.
+    // V1.5.5 — 404 possible aussi si all-comics inaccessible (B15 non rempli).
     if (e && e.status === 404) {
-      listEl.innerHTML =
-        '<li class="empty">Cette série est introuvable.</li>';
+      if (isAllComics) {
+        listEl.innerHTML =
+          '<li class="empty">All Comics n\'est pas disponible (il faut au moins 2 séries avec du contenu).</li>';
+      } else {
+        listEl.innerHTML =
+          '<li class="empty">Cette série est introuvable.</li>';
+      }
     } else {
       listEl.innerHTML =
         '<li class="empty">Erreur : ' + api.escapeHtml(e.message) + '</li>';

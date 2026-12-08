@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * series.js — page « Séries » (V1.2 → V1.5.3).
+ * series.js — page « Séries » (V1.2 → V1.5.5).
  *
  * V1.2 :
  *   - Attend window.__meReady (rôle connu) avant de rendre, pour pouvoir
@@ -11,13 +11,14 @@
  * V1.5.3 :
  *   - Utilise la cover de série exposée par l'API (`s.cover`) si
  *     présente, via `GET /media/:serie/cover`.
- *   - Fallback automatique sur `api.placeholder()` :
- *       * si `s.cover` est null (aucun fichier au scan)
- *       * si l'image échoue à charger (fichier supprimé après le scan,
- *         problème disque, etc.) — via un handler `error` one-shot.
- *   - Les cartes sont construites en DOM (pas d'innerHTML de chaînes
- *     contenant des URLs), ce qui évite toute injection et facilite
- *     la pose des handlers `error`.
+ *
+ * V1.5.5 :
+ *   - Gère la série virtuelle « All Comics » :
+ *       * `s.virtual === true` → badge « Tous » (`.badge-virtual`)
+ *       * `s.coverUrl` (URL média directe) → si présent, utilisé en
+ *         priorité sur `s.cover`
+ *       * Nom affiché « All Comics » (l'API renvoie `name: 'all-comics'`)
+ *   - Fallback automatique sur `api.placeholder()` si l'image échoue.
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const list = document.getElementById('series-list');
@@ -46,9 +47,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const items = data.series.map((s) => {
       const url = '/serie/' + encodeURIComponent(s.name);
       const name = api.escapeHtml(s.name);
-      // V1.2 — 🔒 si admin et série admin-only
       const lock = api.lockBadge(s.adminOnly === true);
       const meta = s.comicsCount + ' comics · ' + s.imgCount + ' images';
+
+      // V1.5.5 — Série virtuelle All Comics
+      const virtual = s.virtual === true;
+      const badge = virtual ? '<span class="badge-virtual">Tous</span>' : '';
+      const displayName = virtual ? 'All Comics' : name;
 
       const li = document.createElement('li');
       li.className = 'card';
@@ -60,11 +65,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       img.className = 'thumb';
       img.alt = '';
       img.loading = 'lazy';
-      if (s.cover) {
+
+      if (s.coverUrl) {
+        // V1.5.5 — All Comics (URL média directe vers la 1re cover)
+        img.src = s.coverUrl;
+        img.addEventListener(
+          'error',
+          () => { img.src = placeholder; },
+          { once: true }
+        );
+      } else if (s.cover) {
+        // V1.5.3 — Série réelle : route /media/:serie/cover
         img.src = '/media/' + encodeURIComponent(s.name) + '/cover';
-        // Si l'image échoue, on bascule sur le placeholder.
-        // `once: true` évite une boucle si le placeholder échouait lui-même
-        // (cas théorique : data URI malformé).
         img.addEventListener(
           'error',
           () => { img.src = placeholder; },
@@ -77,7 +89,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const metaDiv = document.createElement('div');
       metaDiv.className = 'meta';
       metaDiv.innerHTML =
-        '<h2>' + name + lock + '</h2>' +
+        '<h2>' + displayName + badge + lock + '</h2>' +
         '<p>' + meta + '</p>';
 
       a.appendChild(img);

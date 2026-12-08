@@ -18,6 +18,10 @@
   --role-admin: #f4a261;
   --role-reader-fg: #0b1220;
   --role-admin-fg: #0b1220;
+
+  /* V1.5.5 — badge série virtuelle */
+  --virtual-bg: #6ea8fe;
+  --virtual-fg: #0b1220;
 }
 
 * { box-sizing: border-box; }
@@ -42,7 +46,7 @@ button, .btn-primary {
   padding: 10px 16px;
   font-size: 1rem;
   cursor: pointer;
-  min-height: 44px; /* zone tactile mobile */
+  min-height: 44px;
 }
 button:hover, .btn-primary:hover { background: var(--border); }
 button:focus-visible, .btn-primary:focus-visible {
@@ -142,7 +146,6 @@ main { padding: var(--gap); }
 
 /* V1.1 — vignettes vidéo : overlay ▶ (B13) + état de chargement (B9) */
 .thumb-video {
-  /* Overlay ▶ toujours présent, même après extraction */
   position: relative;
 }
 .thumb-video::after {
@@ -161,7 +164,6 @@ main { padding: var(--gap); }
   box-shadow: 0 0 0 1px rgba(255,255,255,0.15) inset;
 }
 .thumb-video[data-thumb-state="loading"] {
-  /* Indicateur visuel de chargement */
   animation: thumb-pulse 1.2s ease-in-out infinite;
 }
 @keyframes thumb-pulse {
@@ -198,7 +200,7 @@ main { padding: var(--gap); }
   max-width: 420px;
 }
 .search-box input {
-  padding-right: 44px; /* place pour le bouton ✕ */
+  padding-right: 44px;
 }
 .search-box #search-clear {
   position: absolute;
@@ -266,7 +268,6 @@ main { padding: var(--gap); }
   font-size: .85rem;
   font-weight: 600;
   border: 1px solid var(--border);
-  /* On ne dépend pas QUE de la couleur : le texte du rôle est toujours lisible */
   color: var(--fg);
   background: var(--surface-2);
 }
@@ -374,8 +375,6 @@ main { padding: var(--gap); }
   font-size: 0.9em;
   opacity: 0.85;
   vertical-align: baseline;
-  /* Pas de couleur spécifique : on laisse l'emoji natif du système. */
-  /* Léger espacement pour ne pas coller au nom. */
   margin-left: 2px;
 }
 /* V1.2 — Emplacement vide dans la grille de suggestions */
@@ -422,4 +421,32 @@ main { padding: var(--gap); }
 }
 .nav-link[hidden] {
   display: none !important;
+}
+
+/* ============================================================
+   V1.5.5 — Série virtuelle « All Comics »
+   ============================================================ */
+
+/* Badge « Tous » sur la carte de série et le titre de la page */
+.badge-virtual {
+  display: inline-block;
+  padding: 2px 8px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: .75em;
+  font-weight: 600;
+  background: var(--virtual-bg);
+  color: var(--virtual-fg);
+  border: 1px solid var(--virtual-bg);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* Hint « série d'origine » sous le nom d'un comics (page All Comics) */
+.serie-hint {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: .75em;
+  font-style: italic;
+  opacity: 0.85;
 }

@@ -3,18 +3,22 @@
 const express = require('express');
 const { requireAuth, requireAdmin } = require('../auth');
 const { suggestForComics } = require('../suggest');
+const { buildCoverUrl, ALL_COMICS_SLUG } = require('../store');
 
 /**
- * Routeur API : /api/series, /api/series/:serie, /api/series/:serie/:folder/:name,
- * /api/series/:serie/:folder/:name/suggestions, /api/rescan, /api/me.
+ * Routeur API.
  *
  * V1.2 :
- *   - Le rôle de l'utilisateur (session) est passé aux helpers du store
- *     et au moteur de suggestions.
- *   - `folder` accepte 4 valeurs : 'comics', 'comics_admin', 'img', 'img_admin'.
- *   - Un reader qui demande une ressource admin-only reçoit un 404
- *     (comme si elle n'existait pas).
+ *   - Rôle passé aux helpers du store et au moteur de suggestions.
+ *   - `folder` accepte 4 valeurs.
+ *   - Un reader qui demande une ressource admin-only reçoit un 404.
  *   - Les suggestions passent de 3 à 6.
+ *
+ * V1.5.5 :
+ *   - GET /api/series/:serie branche `all-comics` (série virtuelle).
+ *   - GET /api/series/:serie/:folder/:name/suggestions accepte
+ *     `?from=all-comics` → pool global cross-série.
+ *   - Événements app.jsonl : `all_comics_served`, `suggestions_global_served`.
  *
  * @param {object} params
  * @param {import('../store').Store} params.store
@@ -24,10 +28,8 @@ const { suggestForComics } = require('../suggest');
 function buildApiRouter({ store, logger }) {
   const router = express.Router();
 
-  // Toutes les routes API exigent une session
   router.use(requireAuth());
 
-  // Dossiers valides (V1.2)
   const VALID_FOLDERS = new Set([
     'comics',
     'comics_admin',
@@ -38,7 +40,6 @@ function buildApiRouter({ store, logger }) {
   const SERIE_RE = /^[a-z0-9_-]+$/;
 
   /**
-   * Récupère le rôle depuis la session, avec fallback safe.
    * @param {import('express').Request} req
    * @returns {'reader'|'admin'}
    */
@@ -50,7 +51,6 @@ function buildApiRouter({ store, logger }) {
 
   // ---------------------------------------------------------------------
   // GET /api/me
-  // Retourne { username, role } depuis la session.
   // ---------------------------------------------------------------------
   router.get('/me', (req, res) => {
     const user = (req.session && req.session.user) || null;
@@ -70,7 +70,6 @@ function buildApiRouter({ store, logger }) {
 
   // ---------------------------------------------------------------------
   // GET /api/series
-  // V1.2 : filtré par rôle (une série admin-only n'apparaît pas au reader).
   // ---------------------------------------------------------------------
   router.get('/series', (req, res) => {
     if (store.error === 'root_dir_unavailable') {
@@ -85,11 +84,37 @@ function buildApiRouter({ store, logger }) {
 
   // ---------------------------------------------------------------------
   // GET /api/series/:serie
-  // V1.2 : 404 pour un reader si la série est admin-only ;
-  //        les comics/img admin-only sont exclus de la réponse.
+  // V1.5.5 : branche `all-comics` traitée AVANT la validation regex
+  //          (le slug `all-comics` matche la regex, mais on renvoie
+  //          une structure agrégée, pas une série disque).
   // ---------------------------------------------------------------------
   router.get('/series/:serie', (req, res) => {
     const { serie } = req.params;
+
+    // V1.5.5 — Série virtuelle All Comics
+    if (serie === ALL_COMICS_SLUG) {
+      const role = roleOf(req);
+      const agg = store.getAggregated(role);
+      if (!agg) {
+        return res.status(404).json({ error: 'serie_not_found' });
+      }
+      if (logger) {
+        logger.info('all_comics_served', {
+          role,
+          comicsCount: agg.count.comics,
+          imgCount: agg.count.img,
+        });
+      }
+      return res.json({
+        name: ALL_COMICS_SLUG,
+        virtual: true,
+        adminOnly: false,
+        coverUrl: agg.cover ? buildCoverUrl(agg.cover) : null,
+        comics: agg.comics,
+        img: agg.img,
+      });
+    }
+
     if (!SERIE_RE.test(serie)) {
       return res.status(404).json({ error: 'serie_not_found' });
     }
@@ -101,7 +126,6 @@ function buildApiRouter({ store, logger }) {
 
   // ---------------------------------------------------------------------
   // GET /api/series/:serie/:folder/:name
-  // V1.2 : folder ∈ 4 valeurs ; 404 si admin-only et role reader.
   // ---------------------------------------------------------------------
   router.get('/series/:serie/:folder/:name', (req, res) => {
     const { serie, folder, name } = req.params;
@@ -120,13 +144,7 @@ function buildApiRouter({ store, logger }) {
 
   // ---------------------------------------------------------------------
   // GET /api/series/:serie/:folder/:name/suggestions
-  // Retourne { suggestions: [{ name, folder, adminOnly, pageCount, cover, hasVideo }, ...] }
-  //
-  // V1.2 :
-  //   - count = 6 (au lieu de 3)
-  //   - cross-dossier admin : pour un admin, les dossiers normal et admin
-  //     de la même base se recommandent entre eux
-  //   - pour un reader, seuls les comics non-admin sont proposés
+  // V1.5.5 : accepte `?from=all-comics` → pool global cross-série.
   // ---------------------------------------------------------------------
   router.get('/series/:serie/:folder/:name/suggestions', (req, res) => {
     const { serie, folder, name } = req.params;
@@ -138,8 +156,12 @@ function buildApiRouter({ store, logger }) {
     }
 
     const role = roleOf(req);
+    // Valide d'abord que le comics existe (mêmes règles d'accès)
     const comics = store.getComics(serie, folder, name, role);
     if (!comics) return res.status(404).json({ error: 'comics_not_found' });
+
+    const fromParam = req.query.from;
+    const isGlobal = fromParam === ALL_COMICS_SLUG;
 
     const suggestions = suggestForComics({
       series: store.series,
@@ -148,7 +170,20 @@ function buildApiRouter({ store, logger }) {
       currentName: name,
       role,
       count: 6,
+      global: isGlobal,
     });
+
+    if (isGlobal && logger) {
+      logger.info('suggestions_global_served', {
+        from: ALL_COMICS_SLUG,
+        role,
+        currentSerie: serie,
+        currentFolder: folder,
+        currentName: name,
+        returned: suggestions.length,
+      });
+    }
+
     return res.json({ suggestions });
   });
 

@@ -3,6 +3,12 @@
 /**
  * filter.js — logique pure de recherche + filtre [X,Y] + tri (V1.1, A + C).
  *
+ * V1.5.5 :
+ *   - Ajout du tri 'random' dans SORTS. `comparator('random')` retourne une
+ *     fonction constante (0), ce qui préserve l'ordre du tableau d'entrée
+ *     (tri stable V8). Le mélange effectif est fait en amont par
+ *     shuffle.js — filter.js ne fait que FILTRER sans réordonner.
+ *
  * Ce module est volontairement SANS dépendance DOM : il est testable en
  * Node (tests/unit/filter.test.js) et utilisable côté navigateur via
  * window.filterLib.
@@ -20,8 +26,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /** Tri par défaut (C2) */
-  const SORTS = ['alpha', 'pages_asc', 'pages_desc'];
+  /** Tri par défaut (C2) + 'random' (V1.5.5) */
+  const SORTS = ['alpha', 'pages_asc', 'pages_desc', 'random'];
   const DEFAULT_SORT = 'alpha';
   const DEFAULT_MIN = 0;
   const DEFAULT_MAX = null; // null = ∞
@@ -104,7 +110,12 @@
 
   /**
    * Comparateur de tri.
-   * @param {'alpha'|'pages_asc'|'pages_desc'} sort
+   *
+   * V1.5.5 : 'random' retourne un comparateur constant (0) → tri stable
+   * de V8 conserve l'ordre d'entrée. Le mélange est fait en amont par
+   * shuffle.js. `filter.js` n'a donc AUCUNE connaissance du shuffle.
+   *
+   * @param {'alpha'|'pages_asc'|'pages_desc'|'random'} sort
    */
   function comparator(sort) {
     switch (sort) {
@@ -114,6 +125,9 @@
       case 'pages_desc':
         return (a, b) =>
           b.pageCount - a.pageCount || a.name.localeCompare(b.name);
+      case 'random':
+        // V1.5.5 — no-op : l'ordre d'entrée est préservé (déjà mélangé).
+        return () => 0;
       case 'alpha':
       default:
         return (a, b) => a.name.localeCompare(b.name);
@@ -132,7 +146,7 @@
    * @param {string} [params.query='']
    * @param {number|string} [params.min=0]
    * @param {number|string|null} [params.max=null]
-   * @param {'alpha'|'pages_asc'|'pages_desc'} [params.sort='alpha']
+   * @param {'alpha'|'pages_asc'|'pages_desc'|'random'} [params.sort='alpha']
    * @param {(msg:string)=>void} [params.onAnomaly] - callback pour pageCount=0
    * @returns {Array<object>} Nouvelle liste filtrée + triée
    */
@@ -160,6 +174,7 @@
     }
 
     // A5 : illimité en nombre de résultats
+    // V1.5.5 : pour 'random', le comparateur est ()=>0 → ordre préservé.
     filtered.sort(comparator(sort));
     return filtered;
   }
