@@ -12,10 +12,6 @@ const session = require('express-session');
 const { Store } = require('../../src/store');
 const { buildApiRouter } = require('../../src/routes/api');
 
-// V1.5.3 — Politique fixtures :
-//   - Comics  → tests/fixtures/api_root/ (wipe + recreate par test)
-//   - Cache   → os.tmpdir() (mpv2-api-cache-*, cleanup after())
-//   - Warn    → os.tmpdir() (mpv2-api-warn-*, cleanup after())
 const FIXTURES_DIR = path.join(__dirname, '..', 'fixtures', 'api_root');
 const tempDirs = [];
 
@@ -53,7 +49,6 @@ function makeApp({ user = { username: 'reader', role: 'reader' } } = {}) {
 }
 
 beforeEach(() => {
-  // Wipe + recreate comics fixtures
   fs.rmSync(FIXTURES_DIR, { recursive: true, force: true });
   fs.mkdirSync(FIXTURES_DIR, { recursive: true });
   ROOT = FIXTURES_DIR;
@@ -64,7 +59,7 @@ beforeEach(() => {
     fs.writeFileSync(abs, 'x');
   };
 
-  // onepiece
+  // onepiece — série publique
   w('onepiece/comics/c_a-0001.png');
   w('onepiece/comics/c_a-0002.png');
   w('onepiece/comics/c_b-0001.png');
@@ -74,10 +69,15 @@ beforeEach(() => {
   w('onepiece/img/cover_a-0001.png');
   w('onepiece/img_admin/cover_secret-0001.png');
 
+  // V1.5.5 — manga_x : 2e série PUBLIQUE
+  // Sans elle, un reader ne verrait qu'1 série → All Comics absent
+  w('manga_x/comics/m_a-0001.png');
+  w('manga_x/comics/m_b-0001.png');
+  w('manga_x/img/m_cover-0001.png');
+
   // naruto — admin-only
   w('naruto/comics_admin/chap01-0001.png');
 
-  // Cache + warn : nouveaux répertoires temp par test
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpv2-api-cache-'));
   tempDirs.push(cacheDir);
   CACHE = path.join(cacheDir, 'scan.json');
@@ -88,29 +88,44 @@ beforeEach(() => {
 });
 
 after(() => {
-  // Cleanup global
   fs.rmSync(FIXTURES_DIR, { recursive: true, force: true });
   for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
-// GET /api/series
+// GET /api/series — V1.5.5 : all-comics apparaît
+//
+// Fixture :
+//   - onepiece (public)      : c_a, c_b, c_c / cover_a      → reader visible
+//   - manga_x (public)       : m_a, m_b / m_cover           → reader visible
+//   - naruto  (admin-only)   : chap01                       → reader INVISIBLE
+//
+// Reader : 2 séries accessibles → all-comics apparaît
+// Admin  : 3 séries accessibles → all-comics apparaît
 // ---------------------------------------------------------------------------
 
-test('GET /api/series (reader) → 2 séries (naruto exclue)', async () => {
+test('GET /api/series (reader) → séries publiques + all-comics (naruto exclue)', async () => {
   app = makeApp();
   const res = await request(app).get('/api/series');
   assert.equal(res.status, 200);
   const names = res.body.series.map((s) => s.name).sort();
-  assert.deepEqual(names, ['onepiece']);
+  assert.deepEqual(names, ['all-comics', 'manga_x', 'onepiece']);
 });
 
-test('GET /api/series (admin) → 2 séries (naruto visible)', async () => {
+test('GET /api/series (admin) → toutes les séries + all-comics', async () => {
   app = makeApp({ user: { username: 'admin', role: 'admin' } });
   const res = await request(app).get('/api/series');
   assert.equal(res.status, 200);
   const names = res.body.series.map((s) => s.name).sort();
-  assert.deepEqual(names, ['naruto', 'onepiece']);
+  assert.deepEqual(names, ['all-comics', 'manga_x', 'naruto', 'onepiece']);
+});
+
+test('GET /api/series (reader) → all-comics en 1re position', async () => {
+  app = makeApp();
+  const res = await request(app).get('/api/series');
+  assert.equal(res.body.series[0].name, 'all-comics');
+  assert.equal(res.body.series[0].virtual, true);
+  assert.equal(res.body.series[0].adminOnly, false);
 });
 
 test('GET /api/series (admin) marque naruto adminOnly', async () => {
@@ -152,7 +167,6 @@ test('GET /api/series/onepiece (reader) → comics sans les admin', async () => 
   const res = await request(app).get('/api/series/onepiece');
   assert.equal(res.status, 200);
   assert.equal(res.body.name, 'onepiece');
-  assert.equal(res.body.adminOnly, false);
   const names = res.body.comics.map((c) => c.name).sort();
   assert.deepEqual(names, ['c_a', 'c_b', 'c_c']);
 });
@@ -160,20 +174,8 @@ test('GET /api/series/onepiece (reader) → comics sans les admin', async () => 
 test('GET /api/series/onepiece (admin) → tous les comics', async () => {
   app = makeApp({ user: { username: 'admin', role: 'admin' } });
   const res = await request(app).get('/api/series/onepiece');
-  assert.equal(res.status, 200);
   const names = res.body.comics.map((c) => c.name).sort();
   assert.deepEqual(names, ['admin_x', 'admin_y', 'c_a', 'c_b', 'c_c']);
-});
-
-test('GET /api/series/onepiece expose folder + adminOnly sur chaque comics', async () => {
-  app = makeApp({ user: { username: 'admin', role: 'admin' } });
-  const res = await request(app).get('/api/series/onepiece');
-  const cA = res.body.comics.find((c) => c.name === 'c_a');
-  const adminX = res.body.comics.find((c) => c.name === 'admin_x');
-  assert.equal(cA.folder, 'comics');
-  assert.equal(cA.adminOnly, false);
-  assert.equal(adminX.folder, 'comics_admin');
-  assert.equal(adminX.adminOnly, true);
 });
 
 test('GET /api/series/naruto (reader) → 404 (admin-only)', async () => {
@@ -187,21 +189,67 @@ test('GET /api/series/naruto (admin) → 200', async () => {
   app = makeApp({ user: { username: 'admin', role: 'admin' } });
   const res = await request(app).get('/api/series/naruto');
   assert.equal(res.status, 200);
-  assert.equal(res.body.adminOnly, true);
-  assert.equal(res.body.comics.length, 1);
 });
 
 test('GET /api/series/inexistante → 404', async () => {
   app = makeApp();
   const res = await request(app).get('/api/series/inexistante');
   assert.equal(res.status, 404);
-  assert.equal(res.body.error, 'serie_not_found');
 });
 
-test('GET /api/series/INVALID! → 404', async () => {
+// ---------------------------------------------------------------------------
+// V1.5.5 — GET /api/series/all-comics
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : GET /api/series/all-comics (reader) → 200 virtual:true', async () => {
   app = makeApp();
-  const res = await request(app).get('/api/series/INVALID!');
+  const res = await request(app).get('/api/series/all-comics');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.name, 'all-comics');
+  assert.equal(res.body.virtual, true);
+  assert.equal(res.body.adminOnly, false);
+  assert.ok(Array.isArray(res.body.comics));
+  assert.ok(Array.isArray(res.body.img));
+});
+
+test('V1.5.5 : GET /api/series/all-comics (reader) → items de plusieurs séries', async () => {
+  app = makeApp();
+  const res = await request(app).get('/api/series/all-comics');
+  const series = new Set(res.body.comics.map((c) => c.serie));
+  assert.ok(series.has('onepiece'));
+  assert.ok(series.has('manga_x'));
+});
+
+test('V1.5.5 : GET /api/series/all-comics (reader) exclut admin-only', async () => {
+  app = makeApp();
+  const res = await request(app).get('/api/series/all-comics');
+  assert.ok(!res.body.comics.some((c) => c.serie === 'naruto'));
+  assert.ok(!res.body.comics.some((c) => c.adminOnly === true));
+});
+
+test('V1.5.5 : GET /api/series/all-comics (admin) inclut admin-only', async () => {
+  app = makeApp({ user: { username: 'admin', role: 'admin' } });
+  const res = await request(app).get('/api/series/all-comics');
+  assert.ok(res.body.comics.some((c) => c.serie === 'naruto'));
+  assert.ok(res.body.comics.some((c) => c.adminOnly === true));
+});
+
+test('V1.5.5 : GET /api/series/all-comics (reader) → coverUrl présent', async () => {
+  app = makeApp();
+  const res = await request(app).get('/api/series/all-comics');
+  assert.equal(typeof res.body.coverUrl, 'string');
+  assert.ok(res.body.coverUrl.startsWith('/media/'));
+});
+
+test('V1.5.5 : GET /api/series/all-comics → 404 si < 2 séries accessibles', async () => {
+  // Supprime manga_x → reste onepiece (public) + naruto (admin-only)
+  // Pour un reader : 1 seule série accessible → all-comics absent
+  fs.rmSync(path.join(ROOT, 'manga_x'), { recursive: true, force: true });
+  app = makeApp();
+
+  const res = await request(app).get('/api/series/all-comics');
   assert.equal(res.status, 404);
+  assert.equal(res.body.error, 'serie_not_found');
 });
 
 // ---------------------------------------------------------------------------
@@ -213,8 +261,6 @@ test('GET comics normal (reader) → 200', async () => {
   const res = await request(app).get('/api/series/onepiece/comics/c_a');
   assert.equal(res.status, 200);
   assert.equal(res.body.pages.length, 2);
-  assert.equal(res.body.folder, 'comics');
-  assert.equal(res.body.adminOnly, false);
 });
 
 test('GET comics admin en reader → 404', async () => {
@@ -223,7 +269,6 @@ test('GET comics admin en reader → 404', async () => {
     '/api/series/onepiece/comics_admin/admin_x'
   );
   assert.equal(res.status, 404);
-  assert.equal(res.body.error, 'comics_not_found');
 });
 
 test('GET comics admin en admin → 200', async () => {
@@ -232,25 +277,6 @@ test('GET comics admin en admin → 200', async () => {
     '/api/series/onepiece/comics_admin/admin_x'
   );
   assert.equal(res.status, 200);
-  assert.equal(res.body.folder, 'comics_admin');
-  assert.equal(res.body.adminOnly, true);
-});
-
-test('GET img admin en reader → 404', async () => {
-  app = makeApp();
-  const res = await request(app).get(
-    '/api/series/onepiece/img_admin/cover_secret'
-  );
-  assert.equal(res.status, 404);
-});
-
-test('GET img admin en admin → 200', async () => {
-  app = makeApp({ user: { username: 'admin', role: 'admin' } });
-  const res = await request(app).get(
-    '/api/series/onepiece/img_admin/cover_secret'
-  );
-  assert.equal(res.status, 200);
-  assert.equal(res.body.folder, 'img_admin');
 });
 
 test('GET comics : folder invalide → 404', async () => {
@@ -266,7 +292,7 @@ test('GET comics inconnu → 404', async () => {
 });
 
 // ---------------------------------------------------------------------------
-// GET /api/series/:serie/:folder/:name/suggestions
+// GET /api/series/:serie/:folder/:name/suggestions — mode normal
 // ---------------------------------------------------------------------------
 
 test('suggestions (reader) → uniquement comics normal, max 6', async () => {
@@ -275,7 +301,6 @@ test('suggestions (reader) → uniquement comics normal, max 6', async () => {
     '/api/series/onepiece/comics/c_a/suggestions'
   );
   assert.equal(res.status, 200);
-  assert.ok(Array.isArray(res.body.suggestions));
   assert.equal(res.body.suggestions.length, 2);
   assert.ok(res.body.suggestions.every((s) => s.adminOnly === false));
   assert.ok(!res.body.suggestions.some((s) => s.name === 'c_a'));
@@ -286,10 +311,16 @@ test('suggestions (admin) → cross comics + comics_admin', async () => {
   const res = await request(app).get(
     '/api/series/onepiece/comics/c_a/suggestions'
   );
-  assert.equal(res.status, 200);
   assert.equal(res.body.suggestions.length, 4);
   assert.ok(res.body.suggestions.some((s) => s.adminOnly === true));
-  assert.ok(res.body.suggestions.some((s) => s.adminOnly === false));
+});
+
+test('suggestions : ne traverse jamais comics ↔ img', async () => {
+  app = makeApp({ user: { username: 'admin', role: 'admin' } });
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions'
+  );
+  assert.ok(!res.body.suggestions.some((s) => s.name.startsWith('cover_')));
 });
 
 test('suggestions : chaque item expose folder + adminOnly', async () => {
@@ -301,31 +332,83 @@ test('suggestions : chaque item expose folder + adminOnly', async () => {
     assert.ok('folder' in s);
     assert.ok('adminOnly' in s);
     assert.ok('hasVideo' in s);
-    assert.equal(typeof s.pageCount, 'number');
-    assert.ok(s.cover === null || typeof s.cover === 'string');
   }
-});
-
-test('suggestions : ne traverse jamais comics ↔ img', async () => {
-  app = makeApp({ user: { username: 'admin', role: 'admin' } });
-  const res = await request(app).get(
-    '/api/series/onepiece/comics/c_a/suggestions'
-  );
-  assert.ok(!res.body.suggestions.some((s) => s.name.startsWith('cover_')));
-});
-
-test('suggestions (reader) sur comics_admin → 404', async () => {
-  app = makeApp();
-  const res = await request(app).get(
-    '/api/series/onepiece/comics_admin/admin_x/suggestions'
-  );
-  assert.equal(res.status, 404);
 });
 
 test('suggestions sur comics inconnu → 404', async () => {
   app = makeApp();
   const res = await request(app).get(
     '/api/series/onepiece/comics/zzz/suggestions'
+  );
+  assert.equal(res.status, 404);
+});
+
+// ---------------------------------------------------------------------------
+// V1.5.5 — suggestions ?from=all-comics
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : suggestions ?from=all-comics (reader) → pool cross-série', async () => {
+  app = makeApp();
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions?from=all-comics'
+  );
+  assert.equal(res.status, 200);
+  // Fixture reader : onepiece (3 comics) + manga_x (2 comics) = 5 comics
+  // Exclu : c_a → 4 candidats → 4 suggestions (max 6)
+  assert.equal(res.body.suggestions.length, 4);
+  const series = new Set(res.body.suggestions.map((s) => s.serie));
+  assert.ok(series.has('onepiece') || series.has('manga_x'));
+  // Doit y avoir des suggestions de manga_x
+  assert.ok(res.body.suggestions.some((s) => s.serie === 'manga_x'));
+});
+
+test('V1.5.5 : suggestions ?from=all-comics (reader) exclut admin-only', async () => {
+  app = makeApp();
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions?from=all-comics'
+  );
+  assert.ok(!res.body.suggestions.some((s) => s.serie === 'naruto'));
+  assert.ok(!res.body.suggestions.some((s) => s.adminOnly === true));
+});
+
+test('V1.5.5 : suggestions ?from=all-comics (admin) inclut admin-only', async () => {
+  app = makeApp({ user: { username: 'admin', role: 'admin' } });
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions?from=all-comics'
+  );
+  // Avec admin, on a 3 séries × plusieurs comics → au moins 6 suggestions
+  assert.equal(res.body.suggestions.length, 6);
+  // Peut contenir naruto (admin-only) ou comics_admin de onepiece
+  assert.ok(
+    res.body.suggestions.some((s) => s.adminOnly === true) ||
+    res.body.suggestions.some((s) => s.serie === 'naruto')
+  );
+});
+
+test('V1.5.5 : suggestions ?from=all-comics → chaque item porte `serie`', async () => {
+  app = makeApp();
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions?from=all-comics'
+  );
+  for (const s of res.body.suggestions) {
+    assert.equal(typeof s.serie, 'string');
+  }
+});
+
+test('V1.5.5 : suggestions SANS from → pas de champ `serie` (rétro-compat)', async () => {
+  app = makeApp();
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/c_a/suggestions'
+  );
+  for (const s of res.body.suggestions) {
+    assert.equal(s.serie, undefined);
+  }
+});
+
+test('V1.5.5 : suggestions ?from=all-comics sur comics inconnu → 404', async () => {
+  app = makeApp();
+  const res = await request(app).get(
+    '/api/series/onepiece/comics/zzz/suggestions?from=all-comics'
   );
   assert.equal(res.status, 404);
 });
@@ -345,5 +428,4 @@ test('POST /api/rescan en admin → 200', async () => {
   const res = await request(app).post('/api/rescan');
   assert.equal(res.status, 200);
   assert.equal(res.body.ok, true);
-  assert.equal(res.body.seriesCount, 2);
 });

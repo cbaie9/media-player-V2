@@ -3,14 +3,20 @@
 const { test, expect } = require('@playwright/test');
 const { login, waitForSeries } = require('./helpers');
 
-/**
- * Navigue jusqu'à la dernière page d'un comics de test.
- * Pré-requis : server-fixture.js expose onepiece/comics/comics_a avec 3 pages.
- */
 async function gotoLastPage(page) {
   await login(page);
   await waitForSeries(page);
   await page.goto('/reader/onepiece/comics/comics_a');
+  await expect(page.locator('#page-indicator')).toHaveText('Page 1 / 3');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#page-indicator')).toHaveText('Page 3 / 3');
+}
+
+async function gotoLastPageFromAllComics(page) {
+  await login(page);
+  await waitForSeries(page);
+  await page.goto('/reader/onepiece/comics/comics_a?from=all-comics');
   await expect(page.locator('#page-indicator')).toHaveText('Page 1 / 3');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -38,11 +44,8 @@ test.describe('Fin de comics', () => {
     await gotoLastPage(page);
     await page.click('#next');
     await expect(page.locator('#end-overlay')).toBeVisible();
-
-    // Attend le rendu async des suggestions
     await expect(page.locator('#suggestions .card').first()).toBeVisible();
 
-    // On ne compte QUE les suggestions réelles (exclut les slots vides)
     const count = await page
       .locator('#suggestions .card:not(.card-empty)')
       .count();
@@ -58,8 +61,6 @@ test.describe('Fin de comics', () => {
     await expect(page.locator('#end-overlay')).toBeVisible();
     await expect(page.locator('#suggestions .card').first()).toBeVisible();
 
-    // onepiece a 3 comics normaux (a, b, c) → courant exclu → 2 suggestions
-    // → 4 slots vides comblent à 6 (total = 6 li.card)
     const total = await page.locator('#suggestions .card').count();
     expect(total).toBe(6);
 
@@ -84,9 +85,7 @@ test.describe('Fin de comics', () => {
     expect(names).not.toContain('comics_a');
   });
 
-  test('suggestions affichent une vraie vignette (pas le placeholder)', async ({
-    page,
-  }) => {
+  test('suggestions affichent une vraie vignette', async ({ page }) => {
     await gotoLastPage(page);
     await page.click('#next');
     await expect(page.locator('#end-overlay')).toBeVisible();
@@ -96,10 +95,7 @@ test.describe('Fin de comics', () => {
       .locator('#suggestions .card:not(.card-empty) img.thumb')
       .first();
     const src = await img.getAttribute('src');
-
-    // Le src ne doit PAS être un data-URI (placeholder SVG)
     expect(src).not.toMatch(/^data:image\/svg/);
-    // Il doit pointer vers /media/...
     expect(src).toMatch(/^\/media\//);
   });
 
@@ -130,5 +126,84 @@ test.describe('Fin de comics', () => {
     await expect(page.locator('#end-overlay')).toBeVisible();
     await page.click('#back-menu');
     await expect(page).toHaveURL(/\/serie\/onepiece$/);
+  });
+
+  // -------------------------------------------------------------------------
+  // V1.5.5 — from=all-comics
+  // -------------------------------------------------------------------------
+
+  test('V1.5.5 : depuis all-comics → suggestions cross-série (hints différents)', async ({
+    page,
+  }) => {
+    await gotoLastPageFromAllComics(page);
+    await page.click('#next');
+    await expect(page.locator('#end-overlay')).toBeVisible();
+    await expect(page.locator('#suggestions .card').first()).toBeVisible();
+
+    // Vérifie la présence de hints de série
+    const hints = await page
+      .locator('#suggestions .card:not(.card-empty) .serie-hint')
+      .allTextContents();
+    expect(hints.length).toBeGreaterThan(0);
+
+    // Fixture : 2 séries publiques (onepiece + manga_x).
+    // Le courant est onepiece/comics/comics_a → exclu.
+    // Il reste 2 comics onepiece (b, c) + comics manga_x → 4 candidats.
+    // Donc au moins 1 suggestion vient de manga_x.
+    const uniqueSeries = new Set(hints);
+    expect(uniqueSeries.size).toBeGreaterThanOrEqual(2);
+  });
+
+  test('V1.5.5 : depuis all-comics → bouton retour pointe sur /serie/all-comics', async ({
+    page,
+  }) => {
+    await login(page);
+    await waitForSeries(page);
+    await page.goto('/reader/onepiece/comics/comics_a?from=all-comics');
+
+    const back = page.locator('#back-to-serie');
+    const href = await back.getAttribute('href');
+    expect(href).toBe('/serie/all-comics');
+  });
+
+  test('V1.5.5 : Échap depuis un reader ?from=all-comics → retour all-comics', async ({
+    page,
+  }) => {
+    await login(page);
+    await waitForSeries(page);
+    await page.goto('/reader/onepiece/comics/comics_a?from=all-comics');
+    await expect(page.locator('#page-indicator')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/\/serie\/all-comics$/);
+  });
+
+  test('V1.5.5 : suggestions depuis all-comics → overlay contient 6 suggestions', async ({
+    page,
+  }) => {
+    await gotoLastPageFromAllComics(page);
+    await page.click('#next');
+    await expect(page.locator('#end-overlay')).toBeVisible();
+    await expect(page.locator('#suggestions .card').first()).toBeVisible();
+
+    // Avec 4 candidats (2 onepiece + 2 manga_x), on a 4 réelles + 2 slots vides
+    const real = await page
+      .locator('#suggestions .card:not(.card-empty)')
+      .count();
+    expect(real).toBeGreaterThanOrEqual(3);
+
+    const total = await page.locator('#suggestions .card').count();
+    expect(total).toBe(6);
+  });
+
+  test('V1.5.5 : bouton retour overlay pointe vers /serie/all-comics', async ({
+    page,
+  }) => {
+    await gotoLastPageFromAllComics(page);
+    await page.click('#next');
+    await expect(page.locator('#end-overlay')).toBeVisible();
+
+    const backMenu = page.locator('#back-menu');
+    const href = await backMenu.getAttribute('href');
+    expect(href).toBe('/serie/all-comics');
   });
 });
