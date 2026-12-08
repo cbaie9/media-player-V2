@@ -63,7 +63,6 @@ test('matchesQuery : requête vide → tout matche', () => {
 });
 
 test('matchesQuery : ne matche PAS le numéro de page (A11)', () => {
-  // Un comics nommé "comics_a" avec 12 pages : "12" ne doit PAS matcher.
   assert.equal(filterLib.matchesQuery({ name: 'comics_a', pageCount: 12 }, '12'), false);
 });
 
@@ -224,4 +223,61 @@ test('parse+build : round-trip stable', () => {
   const parsed = filterLib.parseFromSearch(qs1);
   const qs2 = filterLib.buildSearch(parsed);
   assert.equal(qs2, qs1);
+});
+
+// ---------------------------------------------------------------------------
+// V1.5.5 — Tri aléatoire
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : SORTS contient "random"', () => {
+  assert.ok(filterLib.SORTS.includes('random'));
+  assert.deepEqual(
+    filterLib.SORTS,
+    ['alpha', 'pages_asc', 'pages_desc', 'random']
+  );
+});
+
+test('V1.5.5 : comparator("random") est un no-op (retourne 0)', () => {
+  const cmp = filterLib.comparator('random');
+  assert.equal(cmp({ name: 'a', pageCount: 1 }, { name: 'b', pageCount: 2 }), 0);
+  assert.equal(cmp({ name: 'z', pageCount: 10 }, { name: 'a', pageCount: 1 }), 0);
+});
+
+test('V1.5.5 : apply sort="random" préserve l\'ordre d\'entrée (déjà mélangé en amont)', () => {
+  const input = [
+    { name: 'z_first', pageCount: 3 },
+    { name: 'a_second', pageCount: 2 },
+    { name: 'm_third', pageCount: 1 },
+  ];
+  const r = filterLib.apply(input, { sort: 'random' });
+  assert.deepEqual(
+    r.map((x) => x.name),
+    ['z_first', 'a_second', 'm_third']
+  );
+});
+
+test('V1.5.5 : apply sort="random" filtre quand même (query + bornes)', () => {
+  const input = [
+    { name: 'a', pageCount: 5 },
+    { name: 'b', pageCount: 1 },
+    { name: 'c', pageCount: 10 },
+  ];
+  const r = filterLib.apply(input, { sort: 'random', min: 5 });
+  assert.deepEqual(r.map((x) => x.name), ['a', 'c']);
+});
+
+test('V1.5.5 : parseFromSearch reconnait "random"', () => {
+  const p = filterLib.parseFromSearch('?sort=random');
+  assert.equal(p.sort, 'random');
+});
+
+test('V1.5.5 : buildSearch sérialise sort=random', () => {
+  const qs = filterLib.buildSearch({ min: 0, max: null, sort: 'random' });
+  assert.equal(qs, 'sort=random');
+});
+
+test('V1.5.5 : round-trip sort=random', () => {
+  const parsed = filterLib.parseFromSearch('?sort=random');
+  assert.equal(parsed.sort, 'random');
+  assert.equal(filterLib.buildSearch(parsed), 'sort=random');
 });

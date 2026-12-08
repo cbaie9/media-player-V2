@@ -55,6 +55,8 @@
           <option value="alpha">Alphabétique</option>
           <option value="pages_asc">Pages croissant</option>
           <option value="pages_desc">Pages décroissant</option>
+          <!-- V1.5.5 — Tri aléatoire -->
+          <option value="random">Aléatoire</option>
         </select>
       </label>
       <button id="filter-reset" type="button">Reset</button>
@@ -70,6 +72,8 @@
   <script src="/js/thumb.js"></script>
   <script src="/js/lazy.js"></script>
   <script src="/js/filter.js"></script>
+  <!-- V1.5.5 — helper Fisher-Yates pour le tri aléatoire -->
+  <script src="/js/shuffle.js"></script>
   <script src="/js/serie.js"></script>
 </body>
 </html>

@@ -78,13 +78,9 @@ test('baseFolderOf', () => {
 });
 
 // ---------------------------------------------------------------------------
-// suggestForComics — V1.2
+// Fixture partagée
 // ---------------------------------------------------------------------------
 
-/**
- * Fixture V1.2 : onepiece contient comics normal (3 comics) + comics_admin
- * (2 comics), plus img (1) + img_admin (1).
- */
 function makeSeries() {
   const C = (name, folder, adminOnly, pages) => ({
     name,
@@ -120,8 +116,21 @@ function makeSeries() {
       comics: [C('chap01', 'comics_admin', true, [1])],
       img: [],
     },
+    // V1.5.5 — 2e série publique pour tests mode global
+    manga_x: {
+      adminOnly: false,
+      comics: [
+        C('m_a', 'comics', false, [1, 2]),
+        C('m_b', 'comics', false, [1]),
+      ],
+      img: [C('m_img', 'img', false, [1])],
+    },
   };
 }
+
+// ---------------------------------------------------------------------------
+// suggestForComics — V1.2 (mode normal)
+// ---------------------------------------------------------------------------
 
 test('V1.2 : reader ne reçoit QUE des suggestions non-admin', () => {
   const r = suggestForComics({
@@ -131,7 +140,7 @@ test('V1.2 : reader ne reçoit QUE des suggestions non-admin', () => {
     currentName: 'comics_a',
     role: 'reader',
   });
-  assert.equal(r.length, 2); // comics_b + comics_c
+  assert.equal(r.length, 2);
   assert.ok(r.every((x) => x.adminOnly === false));
 });
 
@@ -143,7 +152,6 @@ test('V1.2 : admin reçoit TOUTES les suggestions (normal + admin)', () => {
     currentName: 'comics_a',
     role: 'admin',
   });
-  // pool = comics_a(3) - comics_a + admin_x + admin_y = 4 candidats
   assert.equal(r.length, 4);
   assert.ok(r.some((x) => x.adminOnly === true));
   assert.ok(r.some((x) => x.adminOnly === false));
@@ -174,35 +182,18 @@ test('V1.2 : count par défaut = 6', () => {
 });
 
 test('V1.2 : exclusion du courant par identité (folder, name)', () => {
-  // Si comics/c_a et comics_admin/c_a existent, seul le vrai courant est exclu
   const series = {
     s: {
       adminOnly: false,
       comics: [
-        {
-          name: 'a',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'a-0001.png' }],
-        },
-        {
-          name: 'a',
-          folder: 'comics_admin',
-          adminOnly: true,
-          pages: [{ num: 1, file: 'a-0001.png' }],
-        },
-        {
-          name: 'b',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'b-0001.png' }],
-        },
+        { name: 'a', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'a-0001.png' }] },
+        { name: 'a', folder: 'comics_admin', adminOnly: true, pages: [{ num: 1, file: 'a-0001.png' }] },
+        { name: 'b', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'b-0001.png' }] },
       ],
       img: [],
     },
   };
 
-  // Courant = comics/a. En admin, on doit recevoir comics_admin/a ET comics/b.
   const r = suggestForComics({
     series,
     serieName: 's',
@@ -227,7 +218,7 @@ test('V1.2 : ne traverse JAMAIS comics ↔ img', () => {
   assert.ok(!r.some((x) => x.name.startsWith('secret_')));
 });
 
-test('V1.2 : ne traverse JAMAIS entre séries', () => {
+test('V1.2 : ne traverse JAMAIS entre séries (mode normal)', () => {
   const r = suggestForComics({
     series: makeSeries(),
     serieName: 'naruto',
@@ -238,35 +229,14 @@ test('V1.2 : ne traverse JAMAIS entre séries', () => {
   assert.deepEqual(r, []);
 });
 
-/**
- * V1.2 — Comportement du module seul.
- *
- * Note importante : `suggestForComics` ne connaît PAS le folder du comics
- * courant pour filtrer le POOL. Il filtre uniquement les items du pool
- * selon leur propre `adminOnly` et le rôle.
- *
- * Conséquence : si un reader appelle `suggestForComics` avec
- * `folder='comics_admin'` (ce qui n'arrive pas en prod car `api.js`
- * rejette avant), le pool reste composé des comics NON-admin de la même
- * base — c'est-à-dire les comics normaux. C'est le comportement attendu
- * du module.
- *
- * Le filtrage en amont (404 si folder admin + role reader) est fait par
- * `src/routes/api.js` + `src/store.js` (défense en profondeur).
- */
 test('V1.2 : suggestForComics ne filtre PAS le pool par folder courant', () => {
   const r = suggestForComics({
     series: makeSeries(),
     serieName: 'onepiece',
-    folder: 'comics_admin', // simulé : normalement rejeté en amont
+    folder: 'comics_admin',
     currentName: 'admin_x',
     role: 'reader',
   });
-
-  // Le pool reste les comics normaux (non-admin) : comics_a, comics_b, comics_c.
-  // L'exclusion porte sur (folder='comics_admin', name='admin_x') — qui
-  // n'est de toute façon pas dans le pool reader.
-  // → On reçoit les 3 comics normaux.
   assert.equal(r.length, 3);
   assert.ok(r.every((x) => x.adminOnly === false));
   assert.ok(r.every((x) => x.folder === 'comics'));
@@ -294,24 +264,9 @@ test('suggestForComics inclut cover = premier fichier du comics', () => {
     s: {
       adminOnly: false,
       comics: [
-        {
-          name: 'a',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'a-0001.png' }],
-        },
-        {
-          name: 'b',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'b-0001.png' }],
-        },
-        {
-          name: 'c',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'c-0001.mp4' }],
-        },
+        { name: 'a', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'a-0001.png' }] },
+        { name: 'b', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'b-0001.png' }] },
+        { name: 'c', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'c-0001.mp4' }] },
       ],
       img: [],
     },
@@ -337,12 +292,7 @@ test('suggestForComics cover = null si pages vides', () => {
     s: {
       adminOnly: false,
       comics: [
-        {
-          name: 'a',
-          folder: 'comics',
-          adminOnly: false,
-          pages: [{ num: 1, file: 'a-0001.png' }],
-        },
+        { name: 'a', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'a-0001.png' }] },
         { name: 'empty', folder: 'comics', adminOnly: false, pages: [] },
       ],
       img: [],
@@ -402,4 +352,174 @@ test('suggestForComics accepte les 4 folders', () => {
       })
     );
   }
+});
+
+// ---------------------------------------------------------------------------
+// V1.5.5 — Mode global (from=all-comics)
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : global → pool cross-série (comics de manga_x inclus)', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+  });
+
+  // 2 (comics_b, comics_c de onepiece) + 2 (m_a, m_b de manga_x) = 4
+  assert.equal(r.length, 4);
+
+  const seriesInResult = new Set(r.map((s) => s.serie));
+  assert.ok(seriesInResult.has('onepiece'));
+  assert.ok(seriesInResult.has('manga_x'));
+});
+
+test('V1.5.5 : global → exclut le comics courant (triplet serie+folder+name)', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+  });
+  assert.ok(
+    !r.some((s) => s.serie === 'onepiece' && s.folder === 'comics' && s.name === 'comics_a')
+  );
+});
+
+test('V1.5.5 : global → chaque suggestion porte `serie`', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+  });
+  for (const s of r) {
+    assert.equal(typeof s.serie, 'string');
+    assert.ok(s.serie.length > 0);
+  }
+});
+
+test('V1.5.5 : global → reader n\'a PAS de suggestions admin-only', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+  });
+  assert.ok(r.every((s) => s.adminOnly === false));
+  assert.ok(r.every((s) => s.serie !== 'naruto')); // naruto est admin-only
+});
+
+test('V1.5.5 : global → admin reçoit aussi les suggestions admin-only', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'admin',
+    global: true,
+    count: 20, // pour tout avoir
+  });
+  assert.ok(r.some((s) => s.serie === 'naruto'));
+  assert.ok(r.some((s) => s.adminOnly === true));
+});
+
+test('V1.5.5 : global → respecte la frontière comics ≠ img', () => {
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+    count: 20,
+  });
+  // Aucune suggestion ne doit venir de la base img
+  assert.ok(!r.some((s) => s.folder === 'img' || s.folder === 'img_admin'));
+});
+
+test('V1.5.5 : global → count max 6 même avec beaucoup de candidats', () => {
+  // Fixture avec 10 comics répartis sur 2 séries
+  const series = {
+    s1: {
+      adminOnly: false,
+      comics: Array.from({ length: 5 }, (_, i) => ({
+        name: `a${i}`, folder: 'comics', adminOnly: false, pages: [{ num: 1, file: `a${i}-0001.png` }],
+      })),
+      img: [],
+    },
+    s2: {
+      adminOnly: false,
+      comics: Array.from({ length: 5 }, (_, i) => ({
+        name: `b${i}`, folder: 'comics', adminOnly: false, pages: [{ num: 1, file: `b${i}-0001.png` }],
+      })),
+      img: [],
+    },
+  };
+  const r = suggestForComics({
+    series,
+    serieName: 's1',
+    folder: 'comics',
+    currentName: 'a0',
+    role: 'reader',
+    global: true,
+  });
+  assert.equal(r.length, 6);
+});
+
+test('V1.5.5 : global → [] si aucun candidat disponible', () => {
+  const series = {
+    s: {
+      adminOnly: false,
+      comics: [{ name: 'only', folder: 'comics', adminOnly: false, pages: [{ num: 1, file: 'only-0001.png' }] }],
+      img: [],
+    },
+  };
+  const r = suggestForComics({
+    series,
+    serieName: 's',
+    folder: 'comics',
+    currentName: 'only',
+    role: 'reader',
+    global: true,
+  });
+  assert.deepEqual(r, []);
+});
+
+test('V1.5.5 : global → exclut les séries adminOnly pour un reader', () => {
+  // naruto est adminOnly=true (aucun comics public) → exclu pour reader
+  const r = suggestForComics({
+    series: makeSeries(),
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: true,
+    count: 20,
+  });
+  assert.ok(!r.some((s) => s.serie === 'naruto'));
+});
+
+test('V1.5.5 : global: false est équivalent au comportement par défaut', () => {
+  const series = makeSeries();
+  const normal = suggestForComics({
+    series,
+    serieName: 'onepiece',
+    folder: 'comics',
+    currentName: 'comics_a',
+    role: 'reader',
+    global: false,
+  });
+  // Le mode normal ne doit PAS toucher à manga_x
+  assert.ok(!normal.some((s) => s.serie === 'manga_x'));
+  // Et `serie` n'est pas exposé en mode normal
+  assert.ok(normal.every((s) => s.serie === undefined));
 });

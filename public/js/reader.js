@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * reader.js — page lecteur (V1.2 → V1.4).
+ * reader.js — page lecteur (V1.2 → V1.5.5).
  *
  * V1.2 :
  *   - 6 suggestions, 🔒 admin-only, slots vides, 404 géré
@@ -12,15 +12,30 @@
  *   - Écoute `reader:mode-change` : re-synchronise la page courante quand
  *     on revient en mode classic
  *   - Écoute `reader:end-reached` : déclenche l'overlay (émis par manwa.js)
- *   - `state.index` remplace la variable locale `index`
- *   - Sauvegarde/restauration de `currentVideoTime` au toggle
- *   - Raccourcis clavier désactivés en mode Manwa (sauf Échap)
+ *
+ * V1.5.5 :
+ *   - Lit `?from=all-comics` dans l'URL → mode All Comics :
+ *       * bouton retour → /serie/all-comics
+ *       * title → « All Comics · <name> »
+ *       * suggestions → GET .../suggestions?from=all-comics (pool global)
+ *       * les liens des suggestions propagent ?from=all-comics et
+ *         utilisent `s.serie` (série d'origine du comics suggéré)
+ *       * hint de série d'origine sous chaque suggestion
+ *       * Échap → /serie/all-comics
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const parts = window.location.pathname.split('/').filter(Boolean);
   const serie = decodeURIComponent(parts[1] || '');
   const folder = decodeURIComponent(parts[2] || '');
   const name = decodeURIComponent(parts[3] || '');
+
+  // V1.5.5 — Détection du contexte « All Comics »
+  const urlParams = new URLSearchParams(window.location.search);
+  const isAllComics = urlParams.get('from') === 'all-comics';
+  const backUrl = isAllComics
+    ? '/serie/all-comics'
+    : `/serie/${encodeURIComponent(serie)}`;
+  const displaySerie = isAllComics ? 'All Comics' : serie;
 
   // État partagé, défini dès maintenant (manwa.js peut le lire)
   window.readerState = {
@@ -59,11 +74,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   const backMenu = document.getElementById('back-menu');
   const closeOverlay = document.getElementById('close-overlay');
 
-  document.getElementById('reader-title').textContent = `${serie} · ${name}`;
-  document.getElementById('back-to-serie').setAttribute(
-    'href',
-    `/serie/${encodeURIComponent(serie)}`
-  );
+  document.getElementById('reader-title').textContent = `${displaySerie} · ${name}`;
+
+  // V1.5.5 — Bouton retour adapté au contexte
+  const backToSerieEl = document.getElementById('back-to-serie');
+  if (backToSerieEl) {
+    backToSerieEl.setAttribute('href', backUrl);
+    if (isAllComics) {
+      backToSerieEl.textContent = '← All Comics';
+    } else {
+      backToSerieEl.textContent = `← ${serie}`;
+    }
+  }
 
   let comics;
   try {
@@ -117,7 +139,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       video.playsInline = true;
       container.appendChild(video);
 
-      // V1.4 — Restauration currentTime si sauvegardé
       if (state.currentVideoTime != null) {
         const t = state.currentVideoTime;
         const restore = () => {
@@ -156,16 +177,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     goTo(state.index - 1);
   }
 
-  // --- Suggestions (inchangé) -----------------------------------------
+  // --- Suggestions -----------------------------------------------------
   function renderSuggestion(s) {
+    // V1.5.5 — `s.serie` n'est présent qu'en mode global (from=all-comics)
+    const linkSerie = s.serie || serie;
+    const linkSuffix = isAllComics ? '?from=all-comics' : '';
     const link =
-      '/reader/' + encodeURIComponent(serie) + '/' +
-      encodeURIComponent(s.folder) + '/' + encodeURIComponent(s.name);
+      '/reader/' + encodeURIComponent(linkSerie) + '/' +
+      encodeURIComponent(s.folder) + '/' + encodeURIComponent(s.name) +
+      linkSuffix;
     const coverSrc = s.cover
-      ? api.mediaUrl(serie, s.folder, s.cover)
+      ? api.mediaUrl(linkSerie, s.folder, s.cover)
       : api.placeholder();
     const lock = api.lockBadge(s.adminOnly === true);
     const pageWord = s.pageCount > 1 ? 'pages' : 'page';
+    // V1.5.5 — hint de série (uniquement en mode global)
+    const serieHint = s.serie
+      ? '<p class="serie-hint">' + api.escapeHtml(s.serie) + '</p>'
+      : '';
     return (
       '<li class="card">' +
       '  <a href="' + link + '">' +
@@ -173,6 +202,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       '    <div class="meta">' +
       '      <h3>' + api.escapeHtml(s.name) + lock + '</h3>' +
       '      <p>' + s.pageCount + ' ' + pageWord + '</p>' +
+      serieHint +
       '    </div>' +
       '  </a>' +
       '</li>'
@@ -191,12 +221,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function showEndOverlay() {
     overlayOpen = true;
     overlay.hidden = false;
-    backMenu.setAttribute('href', `/serie/${encodeURIComponent(serie)}`);
+    backMenu.setAttribute('href', backUrl);
+
+    const suggestUrl =
+      `/api/series/${encodeURIComponent(serie)}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}/suggestions` +
+      (isAllComics ? '?from=all-comics' : '');
 
     try {
-      const data = await api.getJSON(
-        `/api/series/${encodeURIComponent(serie)}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}/suggestions`
-      );
+      const data = await api.getJSON(suggestUrl);
       const sugg = data.suggestions || [];
       if (sugg.length === 0) {
         suggestionsEl.innerHTML =
@@ -237,16 +269,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // --- V1.4 : événements inter-lecteurs -------------------------------
 
-  // manwa.js a atteint la sentinelle de fin
   window.addEventListener('reader:end-reached', () => {
     if (!overlayOpen) showEndOverlay();
   });
 
-  // Retour en classic : re-synchroniser sur state.index
   window.addEventListener('reader:mode-change', (ev) => {
     const newMode = ev.detail && ev.detail.mode;
     if (newMode === 'classic') {
-      // render() lit state.index et restaure currentVideoTime si vidéo
       render();
     }
   });
@@ -267,10 +296,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (state.mode === 'manwa') {
-      // En manwa : seul Échap est géré (retour série)
       if (ev.key === 'Escape') {
         ev.preventDefault();
-        window.location.href = `/serie/${encodeURIComponent(serie)}`;
+        window.location.href = backUrl; // V1.5.5 : backUrl contextuel
       }
       return;
     }
@@ -283,7 +311,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         ev.preventDefault(); goNext(); break;
       case 'Escape':
         ev.preventDefault();
-        window.location.href = `/serie/${encodeURIComponent(serie)}`;
+        window.location.href = backUrl; // V1.5.5 : backUrl contextuel
         break;
     }
   });
@@ -291,6 +319,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   // --- Init -----------------------------------------------------------
   render();
 
-  // V1.4 — Notifier manwa.js que les pages sont prêtes
   window.dispatchEvent(new CustomEvent('reader:ready'));
 });

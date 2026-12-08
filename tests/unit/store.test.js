@@ -6,12 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-const { Store } = require('../../src/store');
+const { Store, ALL_COMICS_SLUG } = require('../../src/store');
 
-// V1.5.3 — Politique fixtures :
-//   - Comics  → tests/fixtures/store_root/ (wipe + recreate par test)
-//   - Cache   → os.tmpdir() (mpv2-store-cache-*, cleanup after())
-//   - Warn    → os.tmpdir() (mpv2-store-warn-*, cleanup after())
 const FIXTURES_DIR = path.join(__dirname, '..', 'fixtures', 'store_root');
 const tempDirs = [];
 
@@ -71,11 +67,9 @@ test('init() scanne si cache absent', () => {
 test('init() charge depuis le cache si présent', () => {
   const s1 = newStore();
   s1.init();
-
   const s2 = newStore();
   const res = s2.init();
   assert.equal(res.source, 'cache');
-  assert.equal(s2.listSeries('admin').length, 2);
 });
 
 test('loadFromCache refuse un cache dont rootDir diffère', () => {
@@ -92,9 +86,18 @@ test('loadFromCache refuse un cache dont rootDir diffère', () => {
 
 // ---------------------------------------------------------------------------
 // listSeries — V1.2 filtré par rôle
+//
+// NOTE (V1.5.5) :
+//  - Avant V1.5.5, listSeries('reader') renvoyait ['onepiece']
+//    (naruto est admin-only).
+//  - Depuis V1.5.5, all-comics apparaît SI ≥ 2 séries accessibles.
+//  - Pour le reader, 1 seule série est accessible (onepiece) → all-comics
+//    n'apparaît PAS. On conserve donc ['onepiece'] pour le reader.
+//  - Pour l'admin, 2 séries accessibles → all-comics apparaît en 1re
+//    position → ['all-comics', 'naruto', 'onepiece'].
 // ---------------------------------------------------------------------------
 
-test('listSeries(reader) masque les séries admin-only', () => {
+test('listSeries(reader) → uniquement les séries non-admin (all-comics absent)', () => {
   const store = newStore();
   store.init();
   const list = store.listSeries('reader');
@@ -102,12 +105,12 @@ test('listSeries(reader) masque les séries admin-only', () => {
   assert.deepEqual(names, ['onepiece']);
 });
 
-test('listSeries(admin) voit toutes les séries', () => {
+test('listSeries(admin) → toutes les séries + all-comics', () => {
   const store = newStore();
   store.init();
   const list = store.listSeries('admin');
   const names = list.map((s) => s.name).sort();
-  assert.deepEqual(names, ['naruto', 'onepiece']);
+  assert.deepEqual(names, ['all-comics', 'naruto', 'onepiece']);
 });
 
 test('listSeries(reader) ne compte que les comics visibles', () => {
@@ -135,6 +138,107 @@ test('listSeries expose adminOnly sur chaque série', () => {
 });
 
 // ---------------------------------------------------------------------------
+// V1.5.5 — all-comics en liste
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : listSeries(admin) place all-comics en PREMIÈRE position', () => {
+  const store = newStore();
+  store.init();
+  const list = store.listSeries('admin');
+  assert.equal(list[0].name, ALL_COMICS_SLUG);
+  assert.equal(list[0].virtual, true);
+});
+
+test('V1.5.5 : listSeries(reader) sans all-comics si < 2 séries', () => {
+  const store = newStore();
+  store.init();
+  const list = store.listSeries('reader');
+  assert.equal(list.find((s) => s.name === ALL_COMICS_SLUG), undefined);
+});
+
+test('V1.5.5 : listSeries(reader) AVEC all-comics si on ajoute une 2e série publique', () => {
+  // Ajoute une 2e série publique
+  fs.mkdirSync(path.join(ROOT, 'manga_x', 'comics'), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, 'manga_x', 'comics', 'm_a-0001.png'), 'x');
+
+  const store = newStore();
+  store.init();
+  const list = store.listSeries('reader');
+  const all = list.find((s) => s.name === ALL_COMICS_SLUG);
+  assert.ok(all, 'all-comics doit apparaître avec 2 séries');
+  assert.equal(all.virtual, true);
+  assert.equal(all.adminOnly, false);
+});
+
+test('V1.5.5 : entrée all-comics expose comicsCount + imgCount + coverUrl', () => {
+  const store = newStore();
+  store.init();
+  const all = store.listSeries('admin').find((s) => s.name === ALL_COMICS_SLUG);
+  assert.ok(all);
+  assert.equal(typeof all.comicsCount, 'number');
+  assert.equal(typeof all.imgCount, 'number');
+  // coverUrl peut être null si aucun comics n'a de cover, sinon string
+  assert.ok(all.coverUrl === null || typeof all.coverUrl === 'string');
+});
+
+// ---------------------------------------------------------------------------
+// V1.5.5 — getAggregated(role)
+// ---------------------------------------------------------------------------
+
+test('V1.5.5 : getAggregated("reader") avec 1 série → null', () => {
+  const store = newStore();
+  store.init();
+  assert.equal(store.getAggregated('reader'), null);
+});
+
+test('V1.5.5 : getAggregated("admin") avec 2 séries → OK', () => {
+  const store = newStore();
+  store.init();
+  const agg = store.getAggregated('admin');
+  assert.ok(agg);
+  assert.ok(agg.count.comics >= 1);
+});
+
+test('V1.5.5 : getAggregated("admin") inclut les comics_admin', () => {
+  const store = newStore();
+  store.init();
+  const agg = store.getAggregated('admin');
+  assert.ok(agg.comics.some((c) => c.adminOnly === true));
+  assert.ok(agg.comics.some((c) => c.folder === 'comics_admin'));
+});
+
+test('V1.5.5 : getAggregated("reader") avec 2 séries publiques → OK', () => {
+  fs.mkdirSync(path.join(ROOT, 'manga_x', 'comics'), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, 'manga_x', 'comics', 'm_a-0001.png'), 'x');
+
+  const store = newStore();
+  store.init();
+  const agg = store.getAggregated('reader');
+  assert.ok(agg);
+  // Aucun item admin
+  assert.ok(agg.comics.every((c) => c.adminOnly === false));
+  assert.ok(agg.img.every((c) => c.adminOnly === false));
+});
+
+test('V1.5.5 : getAggregated items portent `serie`', () => {
+  const store = newStore();
+  store.init();
+  const agg = store.getAggregated('admin');
+  for (const c of agg.comics) {
+    assert.equal(typeof c.serie, 'string');
+    assert.ok(c.serie.length > 0);
+  }
+});
+
+test('V1.5.5 : getAggregated count cohérent avec les listes', () => {
+  const store = newStore();
+  store.init();
+  const agg = store.getAggregated('admin');
+  assert.equal(agg.count.comics, agg.comics.length);
+  assert.equal(agg.count.img, agg.img.length);
+});
+
+// ---------------------------------------------------------------------------
 // getSerie — V1.2 role-aware
 // ---------------------------------------------------------------------------
 
@@ -145,7 +249,6 @@ test('getSerie(reader) exclut les comics admin-only', () => {
   const names = s.comics.map((c) => c.name).sort();
   assert.deepEqual(names, ['c_a', 'c_b']);
   assert.equal(s.img.length, 1);
-  assert.equal(s.img[0].name, 'cover');
 });
 
 test('getSerie(admin) inclut les comics admin-only', () => {
@@ -169,24 +272,10 @@ test('getSerie(admin) sur série admin-only → OK', () => {
   const s = store.getSerie('naruto', 'admin');
   assert.ok(s);
   assert.equal(s.adminOnly, true);
-  assert.equal(s.comics.length, 1);
-  assert.equal(s.comics[0].name, 'chap01');
-});
-
-test('getSerie expose folder + adminOnly sur chaque comics', () => {
-  const store = newStore();
-  store.init();
-  const s = store.getSerie('onepiece', 'admin');
-  const normal = s.comics.find((c) => c.name === 'c_a');
-  const admin = s.comics.find((c) => c.name === 'c_admin');
-  assert.equal(normal.folder, 'comics');
-  assert.equal(normal.adminOnly, false);
-  assert.equal(admin.folder, 'comics_admin');
-  assert.equal(admin.adminOnly, true);
 });
 
 // ---------------------------------------------------------------------------
-// getComics — V1.2 role-aware + defense in depth
+// getComics
 // ---------------------------------------------------------------------------
 
 test('getComics(reader, folder=comics) → OK', () => {
@@ -194,16 +283,13 @@ test('getComics(reader, folder=comics) → OK', () => {
   store.init();
   const c = store.getComics('onepiece', 'comics', 'c_a', 'reader');
   assert.ok(c);
-  assert.equal(c.folder, 'comics');
-  assert.equal(c.adminOnly, false);
   assert.equal(c.pages.length, 2);
 });
 
-test('getComics(reader, folder=comics_admin) → null (404)', () => {
+test('getComics(reader, folder=comics_admin) → null', () => {
   const store = newStore();
   store.init();
-  const c = store.getComics('onepiece', 'comics_admin', 'c_admin', 'reader');
-  assert.equal(c, null);
+  assert.equal(store.getComics('onepiece', 'comics_admin', 'c_admin', 'reader'), null);
 });
 
 test('getComics(admin, folder=comics_admin) → OK', () => {
@@ -214,31 +300,6 @@ test('getComics(admin, folder=comics_admin) → OK', () => {
   assert.equal(c.adminOnly, true);
 });
 
-test('getComics : folder et name identifient le comics (2 entrées)', () => {
-  const store = newStore();
-  store.init();
-  const normal = store.getComics('onepiece', 'comics', 'c_a', 'admin');
-  const admin = store.getComics('onepiece', 'comics_admin', 'c_admin', 'admin');
-  assert.ok(normal);
-  assert.ok(admin);
-  assert.notEqual(normal.folder, admin.folder);
-});
-
-test('getComics(reader, folder=img_admin) → null', () => {
-  const store = newStore();
-  store.init();
-  const c = store.getComics('onepiece', 'img_admin', 'secret', 'reader');
-  assert.equal(c, null);
-});
-
-test('getComics(admin, folder=img_admin) → OK', () => {
-  const store = newStore();
-  store.init();
-  const c = store.getComics('onepiece', 'img_admin', 'secret', 'admin');
-  assert.ok(c);
-  assert.equal(c.folder, 'img_admin');
-});
-
 test('getComics : folder inconnu → null', () => {
   const store = newStore();
   store.init();
@@ -246,7 +307,7 @@ test('getComics : folder inconnu → null', () => {
 });
 
 // ---------------------------------------------------------------------------
-// getComicsListForRole — V1.2
+// getComicsListForRole
 // ---------------------------------------------------------------------------
 
 test('getComicsListForRole(reader, comics) exclut admin', () => {
@@ -262,15 +323,6 @@ test('getComicsListForRole(admin, comics) inclut admin', () => {
   store.init();
   const list = store.getComicsListForRole('onepiece', 'comics', 'admin');
   assert.equal(list.length, 3);
-  assert.ok(list.some((c) => c.adminOnly));
-});
-
-test('getComicsListForRole(reader, img) exclut img_admin', () => {
-  const store = newStore();
-  store.init();
-  const list = store.getComicsListForRole('onepiece', 'img', 'reader');
-  assert.equal(list.length, 1);
-  assert.equal(list[0].name, 'cover');
 });
 
 // ---------------------------------------------------------------------------

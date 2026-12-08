@@ -17,24 +17,40 @@ const {
 /**
  * Store : encapsule la structure de données du site.
  *
- * Responsabilités :
- *  - Charger depuis le cache si présent et valide (B1)
- *  - Sinon, scanner la racine et écrire le cache (B1)
- *  - Exposer des helpers pour l'API (/api/series, /api/series/:serie, etc.)
- *  - Fournir un `rescan()` pour POST /api/rescan (B2)
- *  - V1.2 : filtrer selon le rôle (reader vs admin)
- *  - V1.5.3 : exposer `cover` de série (nom logique lowercase + realFile
- *    interne pour le rendu disque).
- *
- * Ne connaît RIEN de HTTP ni de sessions.
+ * V1.2 : filtrer selon le rôle (reader vs admin).
+ * V1.5.3 : exposer `cover` de série.
+ * V1.5.5 : exposer `getAggregated(role)` (série virtuelle All Comics)
+ *          + helper `buildCoverUrl` exporté (utilisé par api.js).
  */
+
+/**
+ * V1.5.5 — Construit l'URL média d'une cover.
+ * @param {{ serie: string, folder: string, file: string }} c
+ * @returns {string}
+ */
+function buildCoverUrl(c) {
+  return (
+    '/media/' +
+    encodeURIComponent(c.serie) +
+    '/' +
+    encodeURIComponent(c.folder) +
+    '/' +
+    encodeURIComponent(c.file)
+  );
+}
+
+/**
+ * V1.5.5 — Constante partagée avec l'API pour identifier la série virtuelle.
+ */
+const ALL_COMICS_SLUG = 'all-comics';
+
 class Store {
   /**
    * @param {object} opts
-   * @param {string} opts.rootDir       - Chemin absolu de la racine
-   * @param {string} opts.cacheFile     - Chemin absolu de cache/scan.json
-   * @param {string} opts.warningsFile  - Chemin absolu de logs/scan-warnings.log
-   * @param {object} [opts.logger]      - Logger injectable (facultatif)
+   * @param {string} opts.rootDir
+   * @param {string} opts.cacheFile
+   * @param {string} opts.warningsFile
+   * @param {object} [opts.logger]
    */
   constructor({ rootDir, cacheFile, warningsFile, logger }) {
     this.rootDir = path.resolve(rootDir);
@@ -43,13 +59,12 @@ class Store {
     this.logger = logger || null;
 
     /**
-     * @type {object} — { serieName: { adminOnly, cover, comics: [], img: [] } }
-     * Chaque comics porte : { name, folder, adminOnly, hasVideo, pages }
+     * @type {object}
      * V1.5.3 : chaque série porte `cover` = { file, realFile, ext } | null
      */
     this.series = {};
 
-    /** @type {string|null} — 'root_dir_unavailable' si erreur */
+    /** @type {string|null} */
     this.error = null;
 
     /** @type {string|null} */
@@ -59,10 +74,6 @@ class Store {
     this.lastWarningsCount = 0;
   }
 
-  /**
-   * Charge le cache s'il est valide. Retourne true si chargé.
-   * @returns {boolean}
-   */
   loadFromCache() {
     const cache = readCache(this.cacheFile);
 
@@ -93,12 +104,6 @@ class Store {
     return true;
   }
 
-  /**
-   * Lance un scan complet : met à jour la structure en mémoire,
-   * écrit le cache et les warnings (B4).
-   *
-   * @returns {{ seriesCount, comicsCount, warningsCount, durationMs, error? }}
-   */
   rescan() {
     const startedAt = Date.now();
 
@@ -167,9 +172,6 @@ class Store {
     };
   }
 
-  /**
-   * Charge depuis le cache, sinon scan (B1).
-   */
   init() {
     if (this.loadFromCache()) {
       if (this.logger) {
@@ -185,11 +187,6 @@ class Store {
   // V1.2 — Helpers role-aware
   // -------------------------------------------------------------------------
 
-  /**
-   * Un comics est-il visible pour un rôle donné ?
-   * @param {{ adminOnly: boolean }} comics
-   * @param {'reader'|'admin'} role
-   */
   static isVisible(comics, role) {
     if (!comics) return false;
     if (!comics.adminOnly) return true;
@@ -197,19 +194,115 @@ class Store {
   }
 
   /**
-   * Liste des séries au format /api/series, filtrée par rôle.
+   * V1.5.5 — Vérifie si une série donnée est considérée comme
+   * « admin-only » pour le rôle courant (invisible au reader).
+   */
+  static isSerieVisible(serie, role) {
+    if (!serie) return false;
+    if (role === 'admin') return true;
+    return !serie.adminOnly;
+  }
+
+  /**
+   * V1.5.5 — Agrège tous les comics/img accessibles au rôle,
+   * toutes séries confondues. Utilisé par la série virtuelle All Comics.
    *
-   * V1.2 : une série admin-only n'est PAS listée pour un reader.
-   * Pour un admin, elle est listée avec `adminOnly: true`.
-   * V1.5.3 : `cover` expose le nom logique (lowercase) du fichier
-   *          `cover.<ext>` de la série, ou `null` s'il n'y en a pas.
-   *          `realFile` n'est PAS exposé (interne au serveur).
+   * Retourne `null` si la condition d'affichage n'est PAS remplie :
+   *   - moins de 2 séries réelles accessibles au rôle, OU
+   *   - aucun média accessible (comics + img = 0).
+   *
+   * Sinon retourne :
+   *   {
+   *     comics: [{ ...comics, serie }],
+   *     img:    [{ ...img,    serie }],
+   *     count:  { comics, img },
+   *     cover:  { serie, folder, file } | null
+   *   }
    *
    * @param {'reader'|'admin'} [role='reader']
-   * @returns {Array<{ name, comicsCount, imgCount, adminOnly, cover }>}
+   * @returns {object|null}
+   */
+  getAggregated(role = 'reader') {
+    const serieNames = Object.keys(this.series).sort();
+
+    // Condition B15 : au moins 2 séries réelles accessibles au rôle
+    const accessibleSerieNames = serieNames.filter((n) =>
+      Store.isSerieVisible(this.series[n], role)
+    );
+    if (accessibleSerieNames.length < 2) return null;
+
+    const allComics = [];
+    const allImg = [];
+
+    for (const sName of accessibleSerieNames) {
+      const s = this.series[sName];
+      for (const c of (s.comics || [])) {
+        if (!Store.isVisible(c, role)) continue;
+        allComics.push({
+          name: c.name,
+          serie: sName,
+          folder: c.folder,
+          adminOnly: c.adminOnly === true,
+          pageCount: c.pages.length,
+          cover: c.pages.length > 0 ? c.pages[0].file : null,
+          hasVideo: c.hasVideo === true,
+        });
+      }
+      for (const c of (s.img || [])) {
+        if (!Store.isVisible(c, role)) continue;
+        allImg.push({
+          name: c.name,
+          serie: sName,
+          folder: c.folder,
+          adminOnly: c.adminOnly === true,
+          pageCount: c.pages.length,
+          cover: c.pages.length > 0 ? c.pages[0].file : null,
+          hasVideo: c.hasVideo === true,
+        });
+      }
+    }
+
+    if (allComics.length + allImg.length === 0) return null;
+
+    // Cover : 1er comics avec cover, sinon 1re img avec cover
+    let coverCandidate = null;
+    const firstComicsCover = allComics.find((c) => c.cover);
+    if (firstComicsCover) {
+      coverCandidate = {
+        serie: firstComicsCover.serie,
+        folder: firstComicsCover.folder,
+        file: firstComicsCover.cover,
+      };
+    } else {
+      const firstImgCover = allImg.find((c) => c.cover);
+      if (firstImgCover) {
+        coverCandidate = {
+          serie: firstImgCover.serie,
+          folder: firstImgCover.folder,
+          file: firstImgCover.cover,
+        };
+      }
+    }
+
+    return {
+      comics: allComics,
+      img: allImg,
+      count: { comics: allComics.length, img: allImg.length },
+      cover: coverCandidate,
+    };
+  }
+
+  /**
+   * Liste des séries au format /api/series, filtrée par rôle.
+   *
+   * V1.5.5 : ajoute l'entrée virtuelle `all-comics` en PREMIÈRE position
+   *          si `getAggregated(role)` est non-null.
+   *
+   * @param {'reader'|'admin'} [role='reader']
+   * @returns {Array<object>}
    */
   listSeries(role = 'reader') {
-    return Object.entries(this.series)
+    const items = Object.entries(this.series)
       .filter(([, s]) => {
         if (role === 'admin') return true;
         return !s.adminOnly;
@@ -226,24 +319,28 @@ class Store {
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+
+    // V1.5.5 — Série virtuelle All Comics (première position)
+    const agg = this.getAggregated(role);
+    if (agg) {
+      items.unshift({
+        name: ALL_COMICS_SLUG,
+        virtual: true,
+        comicsCount: agg.count.comics,
+        imgCount: agg.count.img,
+        adminOnly: false,
+        cover: null,
+        coverUrl: agg.cover ? buildCoverUrl(agg.cover) : null,
+      });
+    }
+
+    return items;
   }
 
-  /**
-   * Détail d'une série : /api/series/:serie
-   *
-   * V1.2 : filtre les comics/img selon le rôle.
-   * Chaque item expose `adminOnly` et `folder`.
-   * V1.5.3 : `cover` au niveau série (fichier `cover.<ext>`, ou null).
-   *
-   * @param {string} serieName
-   * @param {'reader'|'admin'} [role='reader']
-   * @returns {object|null}
-   */
   getSerie(serieName, role = 'reader') {
     const s = this.series[serieName];
     if (!s) return null;
 
-    // V1.2 : une série admin-only renvoie 404 pour un reader.
     if (role !== 'admin' && s.adminOnly) return null;
 
     const mapList = (list) =>
@@ -267,21 +364,7 @@ class Store {
     };
   }
 
-  /**
-   * Détail d'un comics : /api/series/:serie/:folder/:name
-   *
-   * V1.2 : `folder` peut valoir 'comics', 'comics_admin', 'img',
-   * 'img_admin'. Si le folder est admin-only et le rôle reader,
-   * retourne null (la route répondra 404).
-   *
-   * @param {string} serieName
-   * @param {string} folder
-   * @param {string} name
-   * @param {'reader'|'admin'} [role='reader']
-   * @returns {object|null}
-   */
   getComics(serieName, folder, name, role = 'reader') {
-    // Refus immédiat pour reader sur un folder admin-only
     if (isAdminFolder(folder) && role !== 'admin') return null;
 
     const s = this.series[serieName];
@@ -296,7 +379,6 @@ class Store {
     );
     if (!c) return null;
 
-    // Double vérification (défense en profondeur)
     if (!Store.isVisible(c, role)) return null;
 
     return {
@@ -313,16 +395,6 @@ class Store {
     };
   }
 
-  /**
-   * V1.2 — Récupère la liste brute (avec folder/adminOnly) des comics
-   * d'une série pour une base donnée ('comics' ou 'img'), filtrée
-   * selon le rôle. Utilisé par les suggestions.
-   *
-   * @param {string} serieName
-   * @param {'comics'|'img'} base
-   * @param {'reader'|'admin'} role
-   * @returns {Array<object>}
-   */
   getComicsListForRole(serieName, base, role) {
     const s = this.series[serieName];
     if (!s) return [];
@@ -330,4 +402,4 @@ class Store {
   }
 }
 
-module.exports = { Store };
+module.exports = { Store, buildCoverUrl, ALL_COMICS_SLUG };
