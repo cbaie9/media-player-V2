@@ -47,6 +47,44 @@ Cliquez sur une vignette pour ouvrir le lecteur.
 **Vidéos** : pas de navigation par clic, utilisez les contrôles natifs du
 navigateur + clavier.
 
+### Tri aléatoire (V1.5.5)
+
+Sur la page d'une série ou d'All Comics, le sélecteur **Tri** propose une
+option **« Aléatoire »** :
+
+- Les comics sont mélangés au chargement de la page.
+- L'ordre reste **stable** : filtrer, chercher ou changer de page ne le
+  modifie pas. Seul un F5 déclenche un nouveau mélange.
+- Chaque onglet (Comics / Images) a son propre mélange.
+- L'état est conservé dans l'URL (`?sort=random`).
+- Cliquer sur **Reset** ramène au tri alphabétique.
+
+### All Comics (V1.5.5)
+
+Une carte **« All Comics »** (badge `Tous`) apparaît en **première
+position** de la liste des séries, **uniquement si** tu as accès à au
+moins 2 séries contenant du contenu.
+
+Elle regroupe **tous les comics et images** auxquels tu as accès, toutes
+séries confondues :
+
+- Chaque carte porte un hint de la série d'origine (ex. `onepiece` sous
+  le nom `comics_a`).
+- Un clic t'ouvre le lecteur normal, mais le **bouton retour** pointe
+  vers `/serie/all-comics` (et non vers la série d'origine).
+- En fin de comics, les **suggestions sont cross-série** : tu peux
+  rebondir vers n'importe quel autre comics accessible, quelle que soit
+  sa série.
+- Les filtres (Pages), la recherche et le tri fonctionnent exactement
+  comme sur une série normale.
+- Les onglets Comics / Images respectent les mêmes règles de masquage
+  (onglet vide → masqué).
+
+> ⚠️ **Slug réservé** : si un de tes dossiers disque s'appelle
+> `all-comics`, il sera ignoré au scan (warning `slug_reserve`). Pour un
+> comics nommé ainsi, renomme le dossier (`all-comics-vraie-serie/` par
+> exemple).
+
 ### Fin de comics
 
 Sur la dernière page :
@@ -80,6 +118,12 @@ entrent dans le viewport. Normal sur de grandes séries.
 2. Créez `masérie/comics/` et/ou `masérie/img/`
 3. Placez-y vos fichiers avec le bon format de nom
 4. `npm run rescan` (ou attendez le prochain redémarrage)
+
+Le cache est mis à jour automatiquement.
+
+> 💡 **Astuce V1.5.5** : une fois que tu as **≥ 2 séries** avec du
+> contenu, la carte virtuelle **All Comics** apparaît automatiquement
+> en tête de la liste des séries. Tu n'as rien à configurer.
 
 Le cache est mis à jour automatiquement.
 
@@ -130,6 +174,10 @@ redémarrage serveur) est nécessaire pour les voir apparaître.
 | `Échap` | Overlay fin | Fermer l'overlay |
 | `Tab` | Partout | Naviguer entre les éléments focusables |
 | `Entrée` | Login | Soumettre |
+
+> 💡 **V1.5.5** : sur la page d'une série, `Tab` permet d'atteindre le
+> sélecteur de tri et de choisir **« Aléatoire »**. Le tri reste actif
+> tant que tu ne cliques pas sur Reset ou que tu ne changes pas de page.
 ### Utilisation (V1.5.1)
 
 Le formulaire comporte 3 champs obligatoires :

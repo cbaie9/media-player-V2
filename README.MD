@@ -26,6 +26,8 @@ Conçu pour deux utilisateurs authentifiés (`reader`, `admin`), sans base de do
 - ⌨️ Navigation clavier (← → Espace Échap)
 - 👆 Clic moitié gauche / droite sur les images
 - 🎲 Fin de comics → jusqu'à **6** suggestions aléatoires de la même série
+- 🎲 Tri **aléatoire** (mode « Aléatoire ») — V1.5.5
+- 🗂️ **All Comics** : série virtuelle agrégeant tous les comics accessibles — V1.5.5
 - 💾 Cache de scan JSON + rescan à la demande
 - 🔒 **Restriction d'accès** : certains comics/img ne sont visibles que par l'admin
 - 📱 Responsive mobile et desktop
@@ -124,6 +126,9 @@ Fichiers concernés (gitignored) :
 > interne par `afav`, et les URL `/serie/afav` et `/media/afav/...` fonctionneront.
 > Pour éviter toute ambiguïté, nommer directement les dossiers de série
 > **en lowercase** sur le disque (`afav/`, `onepiece/`, `naruto/`).
+> ⚠️ **Nom réservé** : un dossier nommé `all-comics` à la racine de
+> `ROOT_DIR` est **ignoré** (warning `slug_reserve`). Ce nom est réservé
+> pour la série virtuelle « All Comics » (V1.5.5)
 ### Règles de nommage
 
 Format strict : `%nom%-%numero_page%.%extension%`
@@ -219,6 +224,44 @@ Ouvre http://localhost:3000 → login → navigation.
 - Clic sur la **moitié gauche** → page précédente
 - Clic sur la **moitié droite** → page suivante
 - Clic sur la dernière page à droite → overlay de fin
+### Tri aléatoire (V1.5.5)
+
+Sur la page d'une série (ou d'All Comics), le sélecteur de tri propose une
+option **« Aléatoire »** :
+
+- Les comics sont mélangés (Fisher-Yates) au chargement de la page.
+- L'ordre est **stable** pendant la session : il ne change pas quand tu
+  filtres, cherches ou changes de page. Un nouveau shuffle n'a lieu qu'à
+  chaque F5.
+- Indépendant par onglet : l'onglet Comics et l'onglet Images ont chacun
+  leur propre permutation.
+- Compatible avec la recherche et le filtre [X,Y].
+- Persistance dans l'URL (`?sort=random`).
+
+### All Comics (V1.5.5)
+
+Une **série virtuelle** `All Comics` apparaît en **première position** de
+la liste des séries (badge `Tous`) **si et seulement si** :
+
+- au moins **2 séries** accessibles à ton rôle existent, ET
+- au moins **1 comics ou image** est accessible.
+
+Elle agrège tous les comics/img de toutes les séries auxquelles tu as
+accès :
+
+- **Reader** : uniquement les comics/img publics (jamais `_admin`).
+- **Admin** : inclut les comics/img admin-only, avec badge 🔒.
+
+Chaque carte porte un **hint de série d'origine** pour lever l'ambiguïté
+des noms identiques entre séries.
+
+Quand tu ouvres un comics depuis All Comics, tu restes en contexte All
+Comics : bouton retour vers `/serie/all-comics`, et suggestions de fin de
+comics **cross-série** (au lieu de scopées à la série d'origine).
+
+> ⚠️ Le slug `all-comics` est **réservé**. Un dossier disque nommé
+> `all-comics` (ou `All-Comics`) est ignoré au scan, avec un warning
+> `slug_reserve` dans `logs/scan-warnings.log`.
 
 ### Mode Manwa
 Le mode Manwa est une lecture verticale continue (scroll natif) pensée pour les webtoons et les manwa. Il est disponible en complément du lecteur classic page-à-page.
@@ -252,11 +295,20 @@ Le mode Manwa est une lecture verticale continue (scroll natif) pensée pour les
 | `GET` | `/api/me` | authentifié |
 | `GET` | `/api/series` | authentifié (filtré par rôle) |
 | `GET` | `/api/series/:serie` | authentifié (filtré par rôle) |
+| `GET` | `/api/series/:serie` | authentifié (filtré par rôle ; `all-comics` → virtuel) |
 | `GET` | `/api/series/:serie/:folder/:name` | authentifié (filtré par rôle) |
-| `GET` | `/api/series/:serie/:folder/:name/suggestions` | authentifié (jusqu'à 6) |
+| `GET` | `/api/series/:serie/:folder/:name/suggestions` | authentifié (jusqu'à 6 ; `?from=all-comics` → pool global) |
 | `POST` | `/api/rescan` | admin |
 | `GET` | `/media/:serie/:folder/:file` | authentifié (filtré par rôle) |
 
+
+**Paramètre `?from=all-comics`** sur `/suggestions` (V1.5.5) :
+
+- **Sans** `from` : suggestions scopées à la série d'origine (comportement
+  V1.2 inchangé).
+- **Avec** `from=all-comics` : pool **cross-série** (tous les comics de la
+  même base comics/img accessibles au rôle). Chaque suggestion expose un
+  champ supplémentaire `serie` (série d'origine).
 `folder` accepte 4 valeurs : `comics`, `comics_admin`, `img`, `img_admin`.
 
 ### Réponses API — filtrage par rôle
@@ -335,6 +387,45 @@ MIT — voir LICENSE.
 ---
 
 ## Changelog
+### V1.5.5 (2026-12-09)
+**Tri aléatoire + Série virtuelle « All Comics »**
+
+**Tri aléatoire**
+- Nouvelle option « Aléatoire » dans le sélecteur de tri.
+- Shuffle Fisher-Yates côté client, stable pendant la session, indépendant
+  par onglet (comics / img). Nouveau shuffle à chaque F5.
+- Compatible avec les filtres et la recherche (ordre conservé).
+- Applicable aussi à la série virtuelle All Comics.
+- Persistance dans l'URL via `?sort=random`.
+
+**All Comics**
+- Série virtuelle `all-comics` agrège tous les comics/img accessibles au rôle.
+- N'apparaît que si ≥ 2 séries accessibles ET ≥ 1 média accessible.
+- Badge « Tous » sur la carte et la page ; hint de série d'origine sous
+  chaque comics.
+- Admin : inclut `comics_admin` + `img_admin` avec badges 🔒.
+- Reader : filtré, invisibilité totale des dossiers `_admin`.
+- Reader ouvert via `?from=all-comics` : bouton retour vers
+  `/serie/all-comics`, suggestions de fin de comics **cross-série**.
+- Slug `all-comics` réservé : dossier disque ignoré + warning
+  `slug_reserve`.
+
+**Technique**
+- `Store.getAggregated(role)` : agrégation à la volée.
+- `suggestForComics({..., global: true})` : pool cross-série.
+- `public/js/shuffle.js` : helper Fisher-Yates (`window.shuffleArray`).
+- Nouveaux événements `app.jsonl` : `all_comics_served`,
+  `suggestions_global_served`.
+- Aucune modification de `cache/scan.json` (version 4 inchangée).
+
+**Tests**
+- Nouveaux : `shuffle.test.js`, `all-comics.test.js`, `all-comics.spec.js`,
+  `random-sort.spec.js`.
+- Étendus : `suggest.test.js`, `filter.test.js`, `scanner.test.js`,
+  `store.test.js`, `api.test.js`, `end-of-comics.spec.js`, `serie.spec.js`,
+  `series.spec.js`.
+- 154 tests verts (unit + integration + e2e).
+
 ### V1.5.2 (2026-11-08)
 **Support des formats image modernes `.jxl` et `.avif`**
 
