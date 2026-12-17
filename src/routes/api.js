@@ -125,6 +125,37 @@ function buildApiRouter({ store, logger }) {
   });
 
   // ---------------------------------------------------------------------
+  // V1.5.6 — GET /api/series/:serie/:folder/:name/chapters
+  // Page « série de chapitres » : liste ordonnée des chapitres du groupe
+  // logique `<nom>` dans un dossier donné.
+  // ---------------------------------------------------------------------
+  router.get('/series/:serie/:folder/:name/chapters', (req, res) => {
+    const { serie, folder, name } = req.params;
+    if (!SERIE_RE.test(serie)) {
+      return res.status(404).json({ error: 'serie_not_found' });
+    }
+    if (!VALID_FOLDERS.has(folder)) {
+      return res.status(404).json({ error: 'chapters_not_found' });
+    }
+
+    const role = roleOf(req);
+    const data = store.getChapterSeries(serie, folder, name, role);
+    if (!data) {
+      return res.status(404).json({ error: 'chapters_not_found' });
+    }
+    if (logger) {
+      logger.info('chapter_series_served', {
+        serie,
+        folder,
+        name,
+        role,
+        chaptersCount: data.chapters.length,
+      });
+    }
+    return res.json(data);
+  });
+
+  // ---------------------------------------------------------------------
   // GET /api/series/:serie/:folder/:name
   // ---------------------------------------------------------------------
   router.get('/series/:serie/:folder/:name', (req, res) => {

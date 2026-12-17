@@ -1,6 +1,6 @@
 {
   "name": "media-player-v2",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "description": "Lecteur web auto-hébergé de comics/mangas (LAN/VPN privé)",
   "license": "MIT",
   "type": "commonjs",

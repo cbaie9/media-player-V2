@@ -44,6 +44,70 @@ function buildCoverUrl(c) {
  */
 const ALL_COMICS_SLUG = 'all-comics';
 
+/**
+ * V1.5.6 — Helpers chapitres.
+ */
+function baseOfFolder(folder) {
+  return folder === 'comics' || folder === 'comics_admin' ? 'comics' : 'img';
+}
+
+function chapterGroupOf(c) {
+  if (c && typeof c.chapterGroup === 'string' && c.chapterGroup.length > 0) {
+    return c.chapterGroup;
+  }
+  if (c && typeof c.displayName === 'string' && c.displayName.length > 0) {
+    return c.displayName;
+  }
+  return c ? c.name : '';
+}
+
+function isChapterComic(c) {
+  return !!c && c.isChapter === true;
+}
+
+/**
+ * Ordre d'une chaîne de chapitres :
+ *   1. le comics de base (non-chapitre) d'abord, s'il existe ;
+ *   2. puis les chapitres par numéro croissant (puis nom en tie-break).
+ */
+function compareChapterEntries(a, b) {
+  const aCh = isChapterComic(a);
+  const bCh = isChapterComic(b);
+  if (aCh !== bCh) return aCh ? 1 : -1;
+  if (aCh && bCh) {
+    const diff = (a.chapter ?? 0) - (b.chapter ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return String(a.name).localeCompare(String(b.name));
+}
+
+function refOfComic(c) {
+  return {
+    name: c.name,
+    displayName: c.displayName || c.name,
+    folder: c.folder,
+    adminOnly: c.adminOnly === true,
+    isChapter: isChapterComic(c),
+    chapter: isChapterComic(c) ? c.chapter : null,
+    chapterRaw: isChapterComic(c) ? c.chapterRaw : null,
+    chapterGroup: chapterGroupOf(c),
+    pageCount: c.pages ? c.pages.length : 0,
+    cover: c.pages && c.pages.length > 0 ? c.pages[0].file : null,
+    hasVideo: c.hasVideo === true,
+  };
+}
+
+function chaptersUrl(serie, folder, group) {
+  return (
+    '/chapters/' +
+    encodeURIComponent(serie) +
+    '/' +
+    encodeURIComponent(folder) +
+    '/' +
+    encodeURIComponent(group)
+  );
+}
+
 class Store {
   /**
    * @param {object} opts
@@ -204,6 +268,71 @@ class Store {
   }
 
   /**
+   * V1.5.6 — Calcule la chaîne de chapitres à laquelle appartient `c`
+   * dans un dossier donné, filtrée par rôle.
+   *
+   * @param {object} serieData
+   * @param {string} folder
+   * @param {object} c
+   * @param {'reader'|'admin'} role
+   */
+  getChapterChain(serieData, folder, c, role) {
+    const base = baseOfFolder(folder);
+    const group = chapterGroupOf(c);
+    const list = (serieData[base] || []).filter(
+      (x) =>
+        x.folder === folder &&
+        chapterGroupOf(x) === group &&
+        Store.isVisible(x, role)
+    );
+    list.sort(compareChapterEntries);
+    let index = list.findIndex((x) => x.name === c.name && x.folder === c.folder);
+    if (index === -1) {
+      list.push(c);
+      list.sort(compareChapterEntries);
+      index = list.findIndex((x) => x.name === c.name && x.folder === c.folder);
+    }
+    const hasChapterSeries =
+      list.length >= 2 || list.some((x) => isChapterComic(x));
+    return { chain: list, index, group, hasChapterSeries };
+  }
+
+  /**
+   * V1.5.6 — Projette un comics interne vers un item de liste enrichi
+   * (champs chapitres : position, précédent/suivant, série de chapitres).
+   */
+  enrichComic(c, serieData, role) {
+    const info = this.getChapterChain(serieData, c.folder, c, role);
+    const { chain, index, group, hasChapterSeries } = info;
+    const prev = index > 0 ? chain[index - 1] : null;
+    const next = index < chain.length - 1 ? chain[index + 1] : null;
+    const first = chain[0] || c;
+
+    return {
+      name: c.name,
+      displayName: c.displayName || c.name,
+      folder: c.folder,
+      adminOnly: c.adminOnly === true,
+      pageCount: c.pages ? c.pages.length : 0,
+      cover: c.pages && c.pages.length > 0 ? c.pages[0].file : null,
+      hasVideo: c.hasVideo === true,
+      // V1.5.6 — métadonnées de chapitres
+      isChapter: isChapterComic(c),
+      chapter: isChapterComic(c) ? c.chapter : null,
+      chapterRaw: isChapterComic(c) ? c.chapterRaw : null,
+      chapterGroup: group,
+      chapterPosition: index + 1,
+      chapterTotal: chain.length,
+      hasPrevious: index > 0,
+      hasNext: index < chain.length - 1,
+      previous: prev ? prev.name : null,
+      next: next ? next.name : null,
+      firstChapter: first.name,
+      hasChapterSeries,
+    };
+  }
+
+  /**
    * V1.5.5 — Agrège tous les comics/img accessibles au rôle,
    * toutes séries confondues. Utilisé par la série virtuelle All Comics.
    *
@@ -239,25 +368,15 @@ class Store {
       for (const c of (s.comics || [])) {
         if (!Store.isVisible(c, role)) continue;
         allComics.push({
-          name: c.name,
+          ...this.enrichComic(c, s, role),
           serie: sName,
-          folder: c.folder,
-          adminOnly: c.adminOnly === true,
-          pageCount: c.pages.length,
-          cover: c.pages.length > 0 ? c.pages[0].file : null,
-          hasVideo: c.hasVideo === true,
         });
       }
       for (const c of (s.img || [])) {
         if (!Store.isVisible(c, role)) continue;
         allImg.push({
-          name: c.name,
+          ...this.enrichComic(c, s, role),
           serie: sName,
-          folder: c.folder,
-          adminOnly: c.adminOnly === true,
-          pageCount: c.pages.length,
-          cover: c.pages.length > 0 ? c.pages[0].file : null,
-          hasVideo: c.hasVideo === true,
         });
       }
     }
@@ -346,14 +465,7 @@ class Store {
     const mapList = (list) =>
       (list || [])
         .filter((c) => Store.isVisible(c, role))
-        .map((c) => ({
-          name: c.name,
-          folder: c.folder,
-          adminOnly: c.adminOnly === true,
-          pageCount: c.pages.length,
-          cover: c.pages.length > 0 ? c.pages[0].file : null,
-          hasVideo: c.hasVideo === true,
-        }));
+        .map((c) => this.enrichComic(c, s, role));
 
     return {
       name: serieName,
@@ -381,16 +493,97 @@ class Store {
 
     if (!Store.isVisible(c, role)) return null;
 
+    // V1.5.6 — relations de chapitres
+    const info = this.getChapterChain(s, folder, c, role);
+    const { chain, index, group, hasChapterSeries } = info;
+    const prev = index > 0 ? chain[index - 1] : null;
+    const next = index < chain.length - 1 ? chain[index + 1] : null;
+    const first = chain[0] || c;
+
     return {
       serie: serieName,
       folder,
       name: c.name,
+      displayName: c.displayName || c.name,
       adminOnly: c.adminOnly === true,
       hasVideo: c.hasVideo === true,
+      // V1.5.6 — chapitres
+      isChapter: isChapterComic(c),
+      chapter: isChapterComic(c) ? c.chapter : null,
+      chapterRaw: isChapterComic(c) ? c.chapterRaw : null,
+      chapterGroup: group,
+      chapterPosition: index + 1,
+      chapterTotal: chain.length,
+      hasPrevious: index > 0,
+      hasNext: index < chain.length - 1,
+      previous: prev ? prev.name : null,
+      next: next ? next.name : null,
+      firstChapter: first.name,
+      hasChapterSeries,
+      chapterSeriesUrl: hasChapterSeries
+        ? chaptersUrl(serieName, folder, group)
+        : null,
+      previousComic: prev ? refOfComic(prev) : null,
+      nextComic: next ? refOfComic(next) : null,
+      firstChapterComic: refOfComic(first),
       pages: c.pages.map((p) => ({
         file: p.file,
         type: p.type,
         num: p.num,
+      })),
+    };
+  }
+
+  /**
+   * V1.5.6 — Retourne la page « série de chapitres » d'un groupe logique
+   * `<nom>`, filtrée par rôle, triée par ordre de chapitres.
+   *
+   * Retourne null si le groupe n'existe pas ou ne constitue pas une série
+   * de chapitres (comics isolé sans chapitre).
+   *
+   * @param {string} serieName
+   * @param {'comics'|'comics_admin'|'img'|'img_admin'} folder
+   * @param {string} groupName - Partie <nom> du fichier (groupe logique)
+   * @param {'reader'|'admin'} [role='reader']
+   */
+  getChapterSeries(serieName, folder, groupName, role = 'reader') {
+    if (
+      folder !== 'comics' &&
+      folder !== 'comics_admin' &&
+      folder !== 'img' &&
+      folder !== 'img_admin'
+    ) {
+      return null;
+    }
+    if (isAdminFolder(folder) && role !== 'admin') return null;
+
+    const s = this.series[serieName];
+    if (!s) return null;
+    if (role !== 'admin' && s.adminOnly) return null;
+
+    const base = baseOfFolder(folder);
+    const list = (s[base] || []).filter(
+      (x) =>
+        x.folder === folder &&
+        chapterGroupOf(x) === groupName &&
+        Store.isVisible(x, role)
+    );
+    if (list.length === 0) return null;
+
+    list.sort(compareChapterEntries);
+    const hasChapterSeries =
+      list.length >= 2 || list.some((x) => isChapterComic(x));
+    if (!hasChapterSeries) return null;
+
+    return {
+      serie: serieName,
+      folder,
+      name: groupName,
+      adminOnly: list[0].adminOnly === true,
+      hasChapterSeries: true,
+      chapters: list.map((x, i) => ({
+        ...this.enrichComic(x, s, role),
+        position: i + 1,
       })),
     };
   }

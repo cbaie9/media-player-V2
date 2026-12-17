@@ -366,13 +366,45 @@ document.addEventListener('DOMContentLoaded', async () => {
           isAllComics && c.serie
             ? '<p class="serie-hint">' + api.escapeHtml(c.serie) + '</p>'
             : '';
+        // V1.5.6 — nom affiché = displayName (partie <nom> seule)
+        const displayName = c.displayName || c.name;
+        // V1.5.6 — avertissement si le comics possède un précédent
+        let warningAttrs = '';
+        if (c.hasPrevious === true) {
+          const firstHref =
+            '/reader/' +
+            encodeURIComponent(linkSerie) +
+            '/' +
+            encodeURIComponent(c.folder) +
+            '/' +
+            encodeURIComponent(c.firstChapter || c.name) +
+            linkSuffix;
+          warningAttrs =
+            ' data-has-previous="true" data-first-href="' +
+            api.escapeHtml(firstHref) + '"';
+        }
+        // V1.5.6 — indice de chapitre / position (hors h3 = nom seul)
+        let chapterHint = '';
+        if (c.isChapter === true) {
+          chapterHint =
+            '<p class="chapter-hint">Chapitre ' +
+            api.escapeHtml(c.chapterRaw || '') +
+            ' · Position ' + (c.chapterPosition || 1) + '/' +
+            (c.chapterTotal || 1) + '</p>';
+        } else if (c.hasChapterSeries === true) {
+          chapterHint =
+            '<p class="chapter-hint">Position ' +
+            (c.chapterPosition || 1) + '/' + (c.chapterTotal || 1) +
+            '</p>';
+        }
         return [
           '<li class="card">',
-          '  <a href="' + link + '">',
+          '  <a href="' + link + '"' + warningAttrs + '>',
           '    ' + renderThumb(c),
           '    <div class="meta">',
-          '      <h3>' + api.escapeHtml(c.name) + lock + '</h3>',
+          '      <h3>' + api.escapeHtml(displayName) + lock + '</h3>',
           '      <p>' + c.pageCount + ' ' + pageWord(c.pageCount) + '</p>',
+          chapterHint,
           serieHint,
           '    </div>',
           '  </a>',

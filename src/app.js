@@ -94,6 +94,11 @@ function buildApp({ config, sessionSecret, store, logger }) {
     res.sendFile(path.join(PROJECT_ROOT, 'public', 'serie.html'));
   });
 
+  // V1.5.6 — Page « série de chapitres »
+  app.get('/chapters/:serie/:folder/:name', requireAuth(), (req, res) => {
+    res.sendFile(path.join(PROJECT_ROOT, 'public', 'chapters.html'));
+  });
+
   app.get('/reader/:serie/:folder/:name', requireAuth(), (req, res) => {
     res.sendFile(path.join(PROJECT_ROOT, 'public', 'reader.html'));
   });

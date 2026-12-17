@@ -28,6 +28,8 @@ Conçu pour deux utilisateurs authentifiés (`reader`, `admin`), sans base de do
 - 🎲 Fin de comics → jusqu'à **6** suggestions aléatoires de la même série
 - 🎲 Tri **aléatoire** (mode « Aléatoire ») — V1.5.5
 - 🗂️ **All Comics** : série virtuelle agrégeant tous les comics accessibles — V1.5.5
+- 🧩 **Formats de nommage étendus** : `<nom>-<page>`, `<id>_p<page>-<nom>` et chapitres — V1.5.6
+- 📖 **Système de chapitres** : suites, avertissement « pas le premier chapitre », encadré « Continué avec la suite », page série de chapitres — V1.5.6
 - 💾 Cache de scan JSON + rescan à la demande
 - 🔒 **Restriction d'accès** : certains comics/img ne sont visibles que par l'admin
 - 📱 Responsive mobile et desktop
@@ -129,17 +131,42 @@ Fichiers concernés (gitignored) :
 > ⚠️ **Nom réservé** : un dossier nommé `all-comics` à la racine de
 > `ROOT_DIR` est **ignoré** (warning `slug_reserve`). Ce nom est réservé
 > pour la série virtuelle « All Comics » (V1.5.5)
-### Règles de nommage
+### Règles de nommage (V1.5.6)
 
-Format strict : `%nom%-%numero_page%.%extension%`
+Trois formats acceptés (priorité : CHAPITRE > PAGE_ID > STANDARD) :
 
-- Séparateur **exactement** un tiret `-`
-- Numéro sur **4, 5 ou 6 chiffres** (zéro-padded) : `0001`, `00001` ou `000001`
+| Format | Exemple | Règle |
+|---|---|---|
+| STANDARD | `comics_a-0001.png` | `%nom%-%page%.%ext%` — page sur 4, 5 ou 6 chiffres |
+| PAGE_ID | `123456789_p1-comics_b.png` | `<id9>_p<page>-<nom>.<ext>` — id = 9 chiffres, page sans zéro de tête (`1`, `15`, `498`) |
+| CHAPITRE | `123456789_comics_a-009-0001.png` | `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>` — chapitre = 3 chiffres (`009`, `234`) |
+
+- L'`<id>` (9 chiffres) est ignoré techniquement et n'est jamais affiché.
+- Pour STANDARD et PAGE_ID, seul le `<nom>` est affiché à l'utilisateur.
+- Le préfixe `<id9>_` est réservé : un nom qui commence par 9 chiffres + `_`
+  sans matcher CHAPITRE ou PAGE_ID est ignoré (pas de fallback STANDARD).
 - Extensions : `.png .jpg .jpeg .webp .gif .jxl .avif .mp4 .webm`
-- Le `%nom%` peut contenir des tirets, seul le **dernier tiret suivi de chiffres** est considéré comme séparateur
-- Les fichiers non conformes sont ignorés et loggés dans `logs/scan-warnings.log`
+- Le `%nom%` peut contenir des tirets.
+- Les fichiers non conformes sont ignorés et loggés dans `logs/scan-warnings.log`.
 
-Tous les fichiers partageant le même `%nom%` dans un même dossier forment un **seul comics**, trié par numéro de page.
+Tous les fichiers partageant le même `%nom%` dans un même dossier forment un
+**seul comics**, trié par numéro de page.
+
+### Chapitres (V1.5.6)
+
+Un comics `<nom>` peut former une **chaîne de chapitres** avec les fichiers
+`<id9>_<nom>-<chapitre3>-<page>.<ext>` du même dossier :
+
+- La **base** (`<nom>`) est la position 1 si elle existe ; les chapitres suivent
+  par numéro croissant. Sans base, le plus petit numéro est le premier.
+- Un clic vers un comics qui possède un précédent ouvre un **avertissement**
+  (Continuer quand même / Lire le premier chapitre).
+- À la fin d'un comics qui possède une suite, un encadré **« Continué avec la
+  suite »** (rectangle paysage, nom + 1re image) s'affiche en parallèle des
+  recommandations.
+- Une page **`/chapters/:serie/:folder/:nom`** liste les chapitres triés avec
+  position (1..N), numéro de chapitre et première image.
+- Un comics isolé sans chapitre n'a pas de page série de chapitres.
 
 ### Dossiers reconnus
 
@@ -297,6 +324,7 @@ Le mode Manwa est une lecture verticale continue (scroll natif) pensée pour les
 | `GET` | `/api/series/:serie` | authentifié (filtré par rôle) |
 | `GET` | `/api/series/:serie` | authentifié (filtré par rôle ; `all-comics` → virtuel) |
 | `GET` | `/api/series/:serie/:folder/:name` | authentifié (filtré par rôle) |
+| `GET` | `/api/series/:serie/:folder/:name/chapters` | authentifié (page série de chapitres — V1.5.6) |
 | `GET` | `/api/series/:serie/:folder/:name/suggestions` | authentifié (jusqu'à 6 ; `?from=all-comics` → pool global) |
 | `POST` | `/api/rescan` | admin |
 | `GET` | `/media/:serie/:folder/:file` | authentifié (filtré par rôle) |
@@ -387,6 +415,41 @@ MIT — voir LICENSE.
 ---
 
 ## Changelog
+### V1.5.6 (2026-12-18)
+**Regex de nommage étendues + Système de chapitres**
+
+**Formats de nommage**
+- Nouveau format `<id9>_p<page>-<nom>.<ext>` (id 9 chiffres ignoré, page
+  sans zéro de tête : `1`, `15`, `498`). Seul `<nom>` est affiché.
+- Nouveau format chapitre `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>`
+  (chapitre sur 3 chiffres : `009`, `234`).
+- Priorité de parsing : CHAPITRE > PAGE_ID > STANDARD. Le namespace
+  `<id9>_` est réservé (pas de fallback STANDARD ambigu).
+- Formats STANDARD existants strictement inchangés.
+
+**Chapitres**
+- Chaîne de chapitres par `(serie, folder, <nom>)` : base puis chapitres
+  par numéro croissant ; nom interne `~ch<NNN>`, nom affiché `<nom>`.
+- API enrichie : `displayName`, `isChapter`, `chapter`, `chapterRaw`,
+  `chapterGroup`, `chapterPosition`, `chapterTotal`, `hasPrevious`,
+  `hasNext`, `previous`, `next`, `firstChapter`, `hasChapterSeries`,
+  et sur le détail comics `previousComic`, `nextComic`,
+  `firstChapterComic`, `chapterSeriesUrl`.
+- Nouvel endpoint `GET /api/series/:serie/:folder/:name/chapters`.
+- Avertissement modale avant d'ouvrir un comics avec précédent
+  (Continuer quand même / Lire le premier chapitre / Annuler).
+- Encadré « Continué avec la suite » (paysage, nom + 1re image, lien)
+  dans l'overlay de fin, en parallèle des recommandations.
+- Nouvelle page `/chapters/:serie/:folder/:nom` : chapitres ordonnés,
+  position 1..N, numéro de chapitre, première image, filtrage par rôle.
+- Lien « Série de chapitres » dans le lecteur quand elle existe.
+- Suggestions : propagation des métadonnées chapitres (avertissement
+  possible côté client). Cache v4 conservé (champs optionnels, rescan au
+  démarrage).
+- Documentation détaillée : `docs/CDC_v1.5.6_regex_chapitres.md`.
+- Tests : `regex-v156.test.js`, `chapters.test.js`,
+  `integration/chapters.test.js`, `e2e/chapters.spec.js`.
+
 ### V1.5.5 (2026-12-09)
 **Tri aléatoire + Série virtuelle « All Comics »**
 

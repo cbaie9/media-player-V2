@@ -23,6 +23,8 @@
   <header class="topbar">
     <a id="back-to-serie" href="#" class="brand">← Série</a>
     <span id="reader-title"></span>
+    <!-- V1.5.6 — Lien vers la page « série de chapitres » (si elle existe) -->
+    <a id="chapter-series-link" class="nav-link" href="#" hidden>Série de chapitres</a>
     <!-- V1.4 : toggle en dur, caché par défaut, activé par manwa.js si ≥ 1 image -->
     <button id="reader-toggle" type="button" aria-pressed="false" hidden>
       Passer en mode Manwa
@@ -54,8 +56,24 @@
   <div id="end-overlay" class="overlay" hidden>
     <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="end-title">
       <h2 id="end-title">Fin du comics</h2>
-      <p>Découvrir d'autres comics :</p>
-      <ul id="suggestions" class="suggestions-grid"></ul>
+      <div class="end-columns">
+        <!-- V1.5.6 — Encadré « Continué avec la suite » (si suite existante) -->
+        <section
+          id="continuation-box"
+          class="continuation-box"
+          aria-labelledby="continuation-title"
+          hidden>
+          <p id="continuation-title" class="continuation-label">Continué avec la suite</p>
+          <a id="continuation-link" href="#">
+            <img id="continuation-cover" class="continuation-cover" src="" alt="">
+            <span id="continuation-name" class="continuation-name"></span>
+          </a>
+        </section>
+        <div class="suggestions-panel">
+          <p>Découvrir d'autres comics :</p>
+          <ul id="suggestions" class="suggestions-grid"></ul>
+        </div>
+      </div>
       <div class="overlay-actions">
         <a id="back-menu" href="#" class="btn-primary">Retour au menu</a>
         <button id="close-overlay" type="button">Fermer</button>
@@ -66,6 +84,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/header.js"></script>
   <script src="/js/lazy.js"></script>
+  <script src="/js/chapter-modal.js"></script>
   <script src="/js/reader.js"></script>
   <script type="module" src="/js/manwa.js"></script>
 </body>

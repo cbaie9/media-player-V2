@@ -84,11 +84,21 @@ function baseFolderOf(folder) {
 function toSuggestion(c, serieName) {
   const out = {
     name: c.name,
+    displayName: c.displayName || c.name,
     folder: c.folder,
     adminOnly: c.adminOnly === true,
     pageCount: c.pages.length,
     cover: c.pages.length > 0 ? c.pages[0].file : null,
     hasVideo: c.hasVideo === true,
+    // V1.5.6 — métadonnées chapitres (si présentes sur le comics scanné)
+    isChapter: c.isChapter === true,
+    chapter: c.isChapter === true ? c.chapter : null,
+    chapterRaw: c.isChapter === true ? c.chapterRaw : null,
+    chapterGroup: c.chapterGroup || c.displayName || c.name,
+    hasPrevious: c.hasPrevious === true,
+    hasNext: c.hasNext === true,
+    firstChapter: c.firstChapter || c.name,
+    hasChapterSeries: c.hasChapterSeries === true,
   };
   if (serieName) out.serie = serieName;
   return out;

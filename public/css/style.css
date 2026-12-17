@@ -450,3 +450,94 @@ main { padding: var(--gap); }
   font-style: italic;
   opacity: 0.85;
 }
+
+/* ============================================================
+   V1.5.6 — Chapitres & suite de comics
+   ============================================================ */
+
+/* Hint chapitre / position sous le nom (page série, suggestions) */
+.chapter-hint {
+  margin: 2px 0 0;
+  color: var(--accent);
+  font-size: .78em;
+  opacity: 0.9;
+}
+
+/* Overlay fin de comics : recommandations + encadré « suite » en parallèle */
+.overlay-card {
+  max-width: 920px;
+}
+.end-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap);
+  flex-wrap: wrap;
+}
+.suggestions-panel {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+/* Encadré « Continué avec la suite » : rectangle paysage (largeur > hauteur) */
+.continuation-box {
+  flex: 0 0 240px;
+  max-width: 260px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+.continuation-box[hidden] { display: none !important; }
+.continuation-label {
+  margin: 0 0 8px;
+  font-weight: 600;
+  font-size: .9rem;
+  color: var(--fg-muted);
+}
+.continuation-box a {
+  display: block;
+  color: var(--fg);
+  text-decoration: none;
+}
+.continuation-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  object-fit: cover;
+  background: var(--surface);
+  border-radius: calc(var(--radius) - 2px);
+}
+.continuation-name {
+  display: block;
+  margin-top: 8px;
+  font-size: .95rem;
+  font-weight: 600;
+}
+
+/* Page « série de chapitres » */
+.chapters-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.chapter-card .meta p { margin: 0; color: var(--fg-muted); font-size: .85rem; }
+.chapter-card .meta .chapter-number {
+  color: var(--accent);
+  font-weight: 600;
+}
+.chapter-card .meta .chapter-position {
+  color: var(--fg);
+}
+
+/* Modale d'avertissement « pas le premier chapitre » */
+.chapter-warning-card {
+  max-width: 520px;
+}
+.chapter-warning-card h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+@media (max-width: 640px) {
+  .continuation-box {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}

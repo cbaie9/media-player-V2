@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Série de chapitres · Media Player V2</title>
+  <link rel="icon" href="/img/favicon.ico">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a id="back-to-serie" class="brand" href="/">← Série</a>
+    <span id="chapters-title">Série de chapitres</span>
+    <button id="logout" type="button">Déconnexion</button>
+  </header>
+
+  <main>
+    <ul id="chapters-list" class="comics-grid chapters-grid" aria-live="polite"></ul>
+    <p id="chapters-empty" class="empty" hidden></p>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/header.js"></script>
+  <script src="/js/chapter-modal.js"></script>
+  <script src="/js/chapters.js"></script>
+</body>
+</html>

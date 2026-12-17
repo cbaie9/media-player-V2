@@ -73,6 +73,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const suggestionsEl = document.getElementById('suggestions');
   const backMenu = document.getElementById('back-menu');
   const closeOverlay = document.getElementById('close-overlay');
+  // V1.5.6 — continuation + lien série de chapitres
+  const continuationBox = document.getElementById('continuation-box');
+  const continuationLink = document.getElementById('continuation-link');
+  const continuationCover = document.getElementById('continuation-cover');
+  const continuationName = document.getElementById('continuation-name');
+  const chapterSeriesLink = document.getElementById('chapter-series-link');
 
   document.getElementById('reader-title').textContent = `${displaySerie} · ${name}`;
 
@@ -105,6 +111,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   state.pages = comics.pages;
   let overlayOpen = false;
+
+  // V1.5.6 — titre avec displayName (partie <nom> seule pour les chapitres)
+  const comicDisplayName = comics.displayName || name;
+  document.getElementById('reader-title').textContent =
+    `${displaySerie} · ${comicDisplayName}`;
+
+  // V1.5.6 — lien discret vers la page série de chapitres
+  if (chapterSeriesLink) {
+    if (comics.hasChapterSeries === true && comics.chapterSeriesUrl) {
+      chapterSeriesLink.setAttribute('href', comics.chapterSeriesUrl);
+      chapterSeriesLink.hidden = false;
+    } else {
+      chapterSeriesLink.hidden = true;
+    }
+  }
 
   // --- Prefetch --------------------------------------------------------
   function prefetch(i) {
@@ -195,13 +216,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     const serieHint = s.serie
       ? '<p class="serie-hint">' + api.escapeHtml(s.serie) + '</p>'
       : '';
+    // V1.5.6 — avertissement si le comics suggéré a un précédent
+    let warningAttrs = '';
+    if (s.hasPrevious === true) {
+      const firstHref =
+        '/reader/' + encodeURIComponent(linkSerie) + '/' +
+        encodeURIComponent(s.folder) + '/' +
+        encodeURIComponent(s.firstChapter || s.name) + linkSuffix;
+      warningAttrs =
+        ' data-has-previous="true" data-first-href="' +
+        api.escapeHtml(firstHref) + '"';
+    }
+    // V1.5.6 — chapitre (nom affiché = displayName)
+    const chapterHint =
+      s.isChapter === true
+        ? '<p class="chapter-hint">Chapitre ' +
+          api.escapeHtml(s.chapterRaw || '') + '</p>'
+        : '';
     return (
       '<li class="card">' +
-      '  <a href="' + link + '">' +
+      '  <a href="' + link + '"' + warningAttrs + '>' +
       '    <img class="thumb" src="' + coverSrc + '" alt="" loading="lazy">' +
       '    <div class="meta">' +
-      '      <h3>' + api.escapeHtml(s.name) + lock + '</h3>' +
+      '      <h3>' + api.escapeHtml(s.displayName || s.name) + lock + '</h3>' +
       '      <p>' + s.pageCount + ' ' + pageWord + '</p>' +
+      chapterHint +
       serieHint +
       '    </div>' +
       '  </a>' +
@@ -218,10 +257,47 @@ document.addEventListener('DOMContentLoaded', async () => {
     );
   }
 
+  // V1.5.6 — encadré « Continué avec la suite »
+  function renderContinuation() {
+    if (!continuationBox) return;
+    const next = comics.nextComic;
+    if (!next) {
+      continuationBox.hidden = true;
+      return;
+    }
+    const nextFolder = next.folder || folder;
+    const linkSuffix = isAllComics ? '?from=all-comics' : '';
+    const nextUrl =
+      '/reader/' + encodeURIComponent(serie) + '/' +
+      encodeURIComponent(nextFolder) + '/' +
+      encodeURIComponent(next.name) + linkSuffix;
+    if (continuationLink) continuationLink.setAttribute('href', nextUrl);
+    if (continuationName) {
+      let label = next.displayName || next.name;
+      if (next.chapterRaw) label += ' — Chapitre ' + next.chapterRaw;
+      continuationName.textContent = label;
+    }
+    if (continuationCover) {
+      const coverSrc = next.cover
+        ? api.mediaUrl(serie, nextFolder, next.cover)
+        : api.placeholder();
+      continuationCover.src = coverSrc;
+      continuationCover.addEventListener(
+        'error',
+        () => { continuationCover.src = api.placeholder(); },
+        { once: true }
+      );
+    }
+    continuationBox.hidden = false;
+  }
+
   async function showEndOverlay() {
     overlayOpen = true;
     overlay.hidden = false;
     backMenu.setAttribute('href', backUrl);
+
+    // V1.5.6 — suite éventuelle (en parallèle des recommandations)
+    renderContinuation();
 
     const suggestUrl =
       `/api/series/${encodeURIComponent(serie)}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}/suggestions` +
