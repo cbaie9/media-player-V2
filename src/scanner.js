@@ -2,7 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseFilename, typeFromExt } = require('./utils/parseFilename');
+const {
+  parseFilename,
+  typeFromExt,
+  chapterComicName,
+} = require('./utils/parseFilename');
 const { safeResolve } = require('./security');
 const {
   EXT_PRIORITY,
@@ -106,6 +110,58 @@ function scanFolder(dirAbs, dirRel, folderName, warnings) {
   /** @type {Map<string, Map<number, { file, realFile, ext, type, num, hasVideo }>>} */
   const byName = new Map();
 
+  /**
+   * V1.5.6 — Regroupement des chapitres par (nom logique, numéro de chapitre).
+   * @type {Map<string, { group: string, chapterRaw: string, chapter: number, pages: Map<number, object> }>}
+   */
+  const byChapter = new Map();
+
+  /**
+   * Ajoute une page dans un bucket en résolvant les doublons par priorité
+   * d'extension (A3), exactement comme avant V1.5.6.
+   */
+  function addPage(bucket, parsed, entry, lowerName, type, warnings, relPath) {
+    const existing = bucket.get(parsed.page);
+    if (existing) {
+      const prevPri = extPriority(existing.ext);
+      const currPri = extPriority(parsed.ext);
+
+      if (currPri < prevPri) {
+        bucket.set(parsed.page, {
+          file: lowerName,
+          realFile: entry.name,
+          ext: parsed.ext,
+          type,
+          num: parsed.page,
+          hasVideo: type === 'video',
+        });
+        pushWarning(
+          warnings,
+          relPath,
+          REASONS.NUMERO_INVALIDE,
+          `doublon résolu en faveur de .${parsed.ext}`
+        );
+      } else {
+        pushWarning(
+          warnings,
+          relPath,
+          REASONS.NUMERO_INVALIDE,
+          `doublon résolu en faveur de .${existing.ext}`
+        );
+      }
+      return;
+    }
+
+    bucket.set(parsed.page, {
+      file: lowerName,
+      realFile: entry.name,
+      ext: parsed.ext,
+      type,
+      num: parsed.page,
+      hasVideo: type === 'video',
+    });
+  }
+
   for (const entry of entries) {
     if (entry.isSymbolicLink()) continue;
 
@@ -145,65 +201,117 @@ function scanFolder(dirAbs, dirRel, folderName, warnings) {
       continue;
     }
 
+    // V1.5.6 — Format chapitre : <id9>_<nom>-<chapitre3>-<page>.<ext>
+    if (parsed.chapterRaw !== undefined) {
+      const key = `${parsed.chapterGroup}\u0000${parsed.chapterRaw}`;
+      let chapterBucket = byChapter.get(key);
+      if (!chapterBucket) {
+        chapterBucket = {
+          group: parsed.chapterGroup,
+          chapterRaw: parsed.chapterRaw,
+          chapter: parsed.chapter,
+          pages: new Map(),
+        };
+        byChapter.set(key, chapterBucket);
+      }
+      addPage(
+        chapterBucket.pages,
+        parsed,
+        entry,
+        lowerName,
+        type,
+        warnings,
+        relPath
+      );
+      continue;
+    }
+
+    // Formats STANDARD et PAGE_ID : regroupés par <nom>
     let bucket = byName.get(parsed.name);
     if (!bucket) {
       bucket = new Map();
       byName.set(parsed.name, bucket);
     }
 
-    const existing = bucket.get(parsed.page);
-    if (existing) {
-      const prevPri = extPriority(existing.ext);
-      const currPri = extPriority(parsed.ext);
-
-      if (currPri < prevPri) {
-        bucket.set(parsed.page, {
-          file: lowerName,
-          realFile: entry.name,
-          ext: parsed.ext,
-          type,
-          num: parsed.page,
-          hasVideo: type === 'video',
-        });
-        pushWarning(
-          warnings,
-          relPath,
-          REASONS.NUMERO_INVALIDE,
-          `doublon résolu en faveur de .${parsed.ext}`
-        );
-      } else {
-        pushWarning(
-          warnings,
-          relPath,
-          REASONS.NUMERO_INVALIDE,
-          `doublon résolu en faveur de .${existing.ext}`
-        );
-      }
-      continue;
-    }
-
-    bucket.set(parsed.page, {
-      file: lowerName,
-      realFile: entry.name,
-      ext: parsed.ext,
-      type,
-      num: parsed.page,
-      hasVideo: type === 'video',
-    });
+    addPage(bucket, parsed, entry, lowerName, type, warnings, relPath);
   }
 
   const comics = [];
+
+  // Comics standards / PAGE_ID
   for (const [name, pagesMap] of byName) {
     const pages = [...pagesMap.values()].sort((a, b) => a.num - b.num);
     const hasVideo = pages.some((p) => p.hasVideo === true);
     comics.push({
       name,
+      displayName: name,
       folder: folderName,
       adminOnly,
       hasVideo,
       pages,
+      // V1.5.6 — métadonnées chapitres (base = premier élément du groupe)
+      isChapter: false,
+      chapterGroup: name,
+      chapter: null,
+      chapterRaw: null,
     });
   }
+
+  // V1.5.6 — Comics chapitres (identifiant interne unique <nom>~ch<NNN>)
+  for (const chapterBucket of byChapter.values()) {
+    const pages = [...chapterBucket.pages.values()].sort(
+      (a, b) => a.num - b.num
+    );
+    const hasVideo = pages.some((p) => p.hasVideo === true);
+    comics.push({
+      name: chapterComicName(chapterBucket.group, chapterBucket.chapterRaw),
+      displayName: chapterBucket.group,
+      folder: folderName,
+      adminOnly,
+      hasVideo,
+      pages,
+      isChapter: true,
+      chapterGroup: chapterBucket.group,
+      chapter: chapterBucket.chapter,
+      chapterRaw: chapterBucket.chapterRaw,
+    });
+  }
+
+  // V1.5.6 — annote les chaînes de chapitres (base puis chapitres croissants)
+  const groups = new Map();
+  for (const c of comics) {
+    const group = c.chapterGroup || c.name;
+    let list = groups.get(group);
+    if (!list) {
+      list = [];
+      groups.set(group, list);
+    }
+    list.push(c);
+  }
+
+  for (const list of groups.values()) {
+    list.sort((a, b) => {
+      if (a.isChapter !== b.isChapter) return a.isChapter ? 1 : -1;
+      if (a.isChapter && b.isChapter) {
+        const diff = (a.chapter ?? 0) - (b.chapter ?? 0);
+        if (diff !== 0) return diff;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    const hasChapterSeries =
+      list.length >= 2 || list.some((x) => x.isChapter === true);
+    list.forEach((c, i) => {
+      c.chapterPosition = i + 1;
+      c.chapterTotal = list.length;
+      c.hasPrevious = i > 0;
+      c.hasNext = i < list.length - 1;
+      c.previous = i > 0 ? list[i - 1].name : null;
+      c.next = i < list.length - 1 ? list[i + 1].name : null;
+      c.firstChapter = list[0].name;
+      c.hasChapterSeries = hasChapterSeries;
+    });
+  }
+
   comics.sort((a, b) => a.name.localeCompare(b.name));
   return comics;
 }

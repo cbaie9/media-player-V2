@@ -45,14 +45,24 @@
   }
 
   /**
+   * V1.5.6 — Libellé affiché (displayName si exposé, sinon name).
+   * Permet à la recherche/tri de porter sur le nom visible utilisateur
+   * (ex. chapitres : displayName = <nom>, name interne = <nom>~ch001).
+   */
+  function labelOf(item) {
+    if (!item) return '';
+    return String(item.displayName != null ? item.displayName : item.name);
+  }
+
+  /**
    * Teste si un item matche la requête (substring insensible à la casse).
    * A3 : `includes` sur nom normalisé lowercase.
-   * A11 : ne matche PAS le numéro de page (on ne regarde que `name`).
+   * A11 : ne matche PAS le numéro de page (on ne regarde que le nom).
    */
   function matchesQuery(item, query) {
     const q = normalize(query);
     if (!q) return true;
-    return normalize(item.name).includes(q);
+    return normalize(labelOf(item)).includes(q);
   }
 
   // -------------------------------------------------------------------------
@@ -121,16 +131,22 @@
     switch (sort) {
       case 'pages_asc':
         return (a, b) =>
-          a.pageCount - b.pageCount || a.name.localeCompare(b.name);
+          a.pageCount - b.pageCount ||
+          labelOf(a).localeCompare(labelOf(b)) ||
+          String(a.name).localeCompare(String(b.name));
       case 'pages_desc':
         return (a, b) =>
-          b.pageCount - a.pageCount || a.name.localeCompare(b.name);
+          b.pageCount - a.pageCount ||
+          labelOf(a).localeCompare(labelOf(b)) ||
+          String(a.name).localeCompare(String(b.name));
       case 'random':
         // V1.5.5 — no-op : l'ordre d'entrée est préservé (déjà mélangé).
         return () => 0;
       case 'alpha':
       default:
-        return (a, b) => a.name.localeCompare(b.name);
+        return (a, b) =>
+          labelOf(a).localeCompare(labelOf(b)) ||
+          String(a.name).localeCompare(String(b.name));
     }
   }
 
@@ -246,6 +262,7 @@
     DEFAULT_MAX,
     // Recherche
     normalize,
+    labelOf,
     matchesQuery,
     // Filtre
     normalizeBounds,

@@ -1,6 +1,6 @@
 {
   "name": "media-player-v2",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "description": "Lecteur web auto-hébergé de comics/mangas (LAN/VPN privé)",
   "license": "MIT",
   "type": "commonjs",
@@ -17,7 +17,8 @@
     "test:unit": "node --test \"tests/unit/**/*.test.js\"",
     "test:integration": "node --test \"tests/integration/**/*.test.js\"",
     "test:e2e": "npx playwright test tests/e2e/",
-    "test": "npm run test:unit && npm run test:integration && npm run test:e2e"
+    "lint": "node scripts/lint.js",
+    "test": "npm run lint && npm run test:unit && npm run test:integration && npm run test:e2e"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

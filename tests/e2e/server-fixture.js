@@ -188,6 +188,18 @@ function setupRoot() {
   wb('formats_v152/comics/avif_a-0001.avif', AVIF_1x1_BUFFER);
   wb('formats_v152/comics/avif_a-0002.avif', AVIF_1x1_BUFFER);
 
+  // --- V1.5.6 — fixtures chapitres + format <id>_p<page>-<nom> -----------
+  // Ajoutées à formats_v152 (série déjà dédiée) pour ne pas modifier les
+  // compteurs des séries existantes (onepiece, manwa_fixtures, etc.).
+  w('formats_v152/comics/chapter_demo-0001.png');
+  w('formats_v152/comics/chapter_demo-0002.png');
+  w('formats_v152/comics/123456789_chapter_demo-001-0001.png');
+  w('formats_v152/comics/123456789_chapter_demo-001-0002.png');
+  w('formats_v152/comics/123456789_chapter_demo-002-0001.png');
+  // Format PAGE_ID : <id9>_p<page>-<nom>.<ext> (pagination sans zéro de tête)
+  w('formats_v152/comics/987654321_p1-paged_demo.png');
+  w('formats_v152/comics/987654321_p15-paged_demo.png');
+
   console.log(`[e2e] video fixture: ${realFlag}`);
 }
 
@@ -294,6 +306,10 @@ async function buildE2EApp() {
   });
   app.get('/serie/:serie', requireAuth(), (req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'serie.html'));
+  });
+  // V1.5.6 — Page « série de chapitres »
+  app.get('/chapters/:serie/:folder/:name', requireAuth(), (req, res) => {
+    res.sendFile(path.join(PUBLIC_DIR, 'chapters.html'));
   });
   app.get('/reader/:serie/:folder/:name', requireAuth(), (req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'reader.html'));
