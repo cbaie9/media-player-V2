@@ -332,6 +332,16 @@ function buildScrapperRouter({ config, store: injectedStore }) {
         return res.status(403).json({ error: 'path_traversal' });
       }
 
+      if (
+        registry.countForSession(req.sessionID) >=
+        pyCfg.max_concurrent_per_session
+      ) {
+        return res.status(409).json({ error: 'already_running' });
+      }
+      if (registry.total() >= pyCfg.max_concurrent_global) {
+        return res.status(429).json({ error: 'too_many_runs' });
+      }
+
       const createMissing = pyCfg.create_dest_if_missing !== false;
       if (!fs.existsSync(destPath)) {
         if (!createMissing) {
@@ -342,16 +352,6 @@ function buildScrapperRouter({ config, store: injectedStore }) {
         } catch {
           return res.status(500).json({ error: 'dest_creation_failed' });
         }
-      }
-
-      if (
-        registry.countForSession(req.sessionID) >=
-        pyCfg.max_concurrent_per_session
-      ) {
-        return res.status(409).json({ error: 'already_running' });
-      }
-      if (registry.total() >= pyCfg.max_concurrent_global) {
-        return res.status(429).json({ error: 'too_many_runs' });
       }
 
       res.status(200).set({

@@ -460,6 +460,70 @@ test('GET /api/run abort client → le process doit être tué', async () => {
 // /api/run — create_dest_if_missing=false
 // ---------------------------------------------------------------------------
 
+test('GET /api/scrapper/config module désactivé → 200 enabled:false sans crash', async () => {
+  const cfg = {
+    ROOT_DIR: tmpRoot,
+    python_module: null,
+    python_module_disabled_reason: 'absent',
+  };
+  const app2 = buildApp(cfg, buildFakeStore());
+  const server2 = await listen(app2);
+  const port2 = server2.address().port;
+  try {
+    const cookie = await login(port2, 'admin', 'admin_pw');
+    const cfgRes = await consumeSSE('/api/scrapper/config', cookie, { port: port2 });
+    assert.equal(cfgRes.status, 200);
+    assert.equal(cfgRes.body.enabled, false);
+    assert.equal(cfgRes.body.reason, 'absent');
+
+    const runRes = await consumeSSE(
+      '/api/run?url=ok&series_dest=onepiece&folder_dest=comics',
+      cookie,
+      { port: port2 },
+    );
+    assert.equal(runRes.status, 503);
+    assert.equal(runRes.body.error, 'scrapper_disabled');
+  } finally {
+    server2.close();
+  }
+});
+
+test('concurrence session pleine → 409 sans écriture disque', async () => {
+  const tmpRoot3 = fs.mkdtempSync(path.join(os.tmpdir(), 'scrapper-it-conc-'));
+  try {
+    fs.mkdirSync(path.join(tmpRoot3, 'onepiece'), { recursive: true });
+    const app2 = buildApp(buildConfig({ ROOT_DIR: tmpRoot3 }), buildFakeStore());
+    const server2 = await listen(app2);
+    const port2 = server2.address().port;
+    try {
+      const cookie = await login(port2, 'admin', 'admin_pw');
+      const first = consumeSSE(
+        '/api/run?url=long&series_dest=onepiece&folder_dest=img',
+        cookie,
+        { port: port2, abortAfterMs: 1500 },
+      );
+      await new Promise((r) => setTimeout(r, 150));
+      const second = await consumeSSE(
+        '/api/run?url=ok&series_dest=onepiece&folder_dest=comics',
+        cookie,
+        { port: port2 },
+      );
+      assert.equal(second.status, 409);
+      assert.equal(second.body.error, 'already_running');
+      assert.equal(
+        fs.existsSync(path.join(tmpRoot3, 'onepiece', 'comics')),
+        false,
+        'une requête refusée ne doit pas créer de dossier',
+      );
+      await first;
+    } finally {
+      server2.close();
+    }
+  } finally {
+    fs.rmSync(tmpRoot3, { recursive: true, force: true });
+  }
+});
+
 test('create_dest_if_missing=false + dest absente → 404 dest_missing', async () => {
   const tmpRoot2 = fs.mkdtempSync(path.join(os.tmpdir(), 'scrapper-it-nocreate-'));
   try {
