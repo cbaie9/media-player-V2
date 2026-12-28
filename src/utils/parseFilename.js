@@ -13,10 +13,11 @@ const {
  * V1.5.3 — l'alternation d'extensions est dérivée de `extensions.js`.
  * L'ordre des alternatives est alpha strict (images puis vidéos).
  *
- * V1.5.6 — trois formats acceptés (ordre de priorité strict) :
- *   1. CHAPITRE  : <id9>_<nom>-<chapitre3>-<page4-6>.<ext>
- *   2. PAGE_ID   : <id9>_p<page>-<nom>.<ext>   (page entière sans zéro de tête, 0 accepté)
- *   3. STANDARD  : <nom>-<page4-6>.<ext>
+ * V1.5.6 — formats acceptés (ordre de priorité strict) :
+ *   1. CHAPITRE      : <id9>_<nom>-<chapitre3>-<page4-6>.<ext>
+ *   2. PAGE_ID       : <id9>_p<page>-<nom>.<ext>   (page entière sans zéro de tête, 0 accepté)
+ *   3. CHAPITRE_PAGE : <nom>-<page4-6>-<chapitre1-3>.<ext>
+ *   4. STANDARD      : <nom>-<page4-6>.<ext>
  *
  * Le préfixe `<id9>_` est RÉSERVÉ aux deux nouveaux formats : si un nom
  * commence par 9 chiffres + `_` et ne matche ni CHAPITRE ni PAGE_ID,
@@ -32,6 +33,12 @@ const PAGED_FILENAME_REGEX = new RegExp(
 
 const CHAPTER_FILENAME_REGEX = new RegExp(
   `^(?<id>\\d{9})_(?<name>.+)-(?<chapter>\\d{3})-(?<page>\\d{4,6})\\.(?<ext>${EXT_ALTERNATION})$`
+);
+
+// Chapitre sans préfixe id9 : <nom>-<page4-6>-<chapitre1-3>.<ext>
+// Le numéro de chapitre (1 à 3 chiffres) est normalisé sur 3 chiffres.
+const CHAPTER_PAGE_FILENAME_REGEX = new RegExp(
+  `^(?<name>.+)-(?<page>\\d{4,6})-(?<chapter>\\d{1,3})\\.(?<ext>${EXT_ALTERNATION})$`
 );
 
 const ID_PREFIX_RE = /^\d{9}_/;
@@ -128,7 +135,25 @@ function parseFilename(filename) {
   // Le namespace <id9>_ est réservé : pas de fallback STANDARD ambigu.
   if (ID_PREFIX_RE.test(lower)) return null;
 
-  // 3. STANDARD — <nom>-<page>.<ext>
+  // 3. CHAPITRE_PAGE — <nom>-<page>-<chapitre>.<ext>
+  const chapterPageMatch = CHAPTER_PAGE_FILENAME_REGEX.exec(lower);
+  if (chapterPageMatch) {
+    const { name, page, chapter, ext } = chapterPageMatch.groups;
+    if (!name || name.length === 0) return null;
+    const chapterRaw = chapter.padStart(3, '0');
+    return {
+      name: chapterComicName(name, chapterRaw),
+      displayName: name,
+      chapterGroup: name,
+      chapter: parseInt(chapter, 10),
+      chapterRaw,
+      page: parseInt(page, 10),
+      pageRaw: page,
+      ext,
+    };
+  }
+
+  // 4. STANDARD — <nom>-<page>.<ext>
   const match = FILENAME_REGEX.exec(lower);
   if (!match) return null;
 
@@ -165,6 +190,7 @@ module.exports = {
   FILENAME_REGEX,
   PAGED_FILENAME_REGEX,
   CHAPTER_FILENAME_REGEX,
+  CHAPTER_PAGE_FILENAME_REGEX,
   CHAPTER_NAME_SEP,
   VALID_EXTENSIONS, // ré-export pour compat
 };

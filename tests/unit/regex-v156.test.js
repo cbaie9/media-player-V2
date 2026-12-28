@@ -8,6 +8,7 @@ const {
   chapterGroupFromName,
   PAGED_FILENAME_REGEX,
   CHAPTER_FILENAME_REGEX,
+  CHAPTER_PAGE_FILENAME_REGEX,
   CHAPTER_NAME_SEP,
 } = require('../../src/utils/parseFilename');
 
@@ -135,6 +136,53 @@ test('V1.5.6 : CHAPITRE rejette nom vide / ext invalide', () => {
 test('V1.5.6 : CHAPITRE export regex', () => {
   assert.ok(CHAPTER_FILENAME_REGEX instanceof RegExp);
   assert.ok(CHAPTER_FILENAME_REGEX.test('123456789_foo-001-0001.png'));
+});
+
+// ---------------------------------------------------------------------------
+// V1.5.6 — Format CHAPITRE_PAGE : <nom>-<page4-6>-<chapitre1-3>.<ext>
+// ---------------------------------------------------------------------------
+
+test('V1.5.6 : CHAPITRE_PAGE (sans id) page 000134 + chapitre 005', () => {
+  const r = parseFilename('su-rm-salmon-000134-005.jxl');
+  assert.deepEqual(r, {
+    name: 'su-rm-salmon' + CHAPTER_NAME_SEP + '005',
+    displayName: 'su-rm-salmon',
+    chapterGroup: 'su-rm-salmon',
+    chapter: 5,
+    chapterRaw: '005',
+    page: 134,
+    pageRaw: '000134',
+    ext: 'jxl',
+  });
+});
+
+test('V1.5.6 : CHAPITRE_PAGE normalise le chapitre sur 3 chiffres', () => {
+  const r1 = parseFilename('foo-0001-5.png');
+  assert.equal(r1.chapter, 5);
+  assert.equal(r1.chapterRaw, '005');
+  assert.equal(r1.name, chapterComicName('foo', '005'));
+
+  const r2 = parseFilename('foo-0001-07.png');
+  assert.equal(r2.chapter, 7);
+  assert.equal(r2.chapterRaw, '007');
+});
+
+test('V1.5.6 : CHAPITRE_PAGE normalise lowercase nom + extension', () => {
+  const r = parseFilename('Su-Rm-Salmon-000134-005.JXL');
+  assert.equal(r.displayName, 'su-rm-salmon');
+  assert.equal(r.ext, 'jxl');
+});
+
+test('V1.5.6 : CHAPITRE_PAGE rejette page ou chapitre invalide', () => {
+  assert.equal(parseFilename('foo-001-005.png'), null);
+  assert.equal(parseFilename('foo-0000001-005.png'), null);
+  assert.equal(parseFilename('foo-000134-.png'), null);
+  assert.equal(parseFilename('foo-000134-005.tiff'), null);
+});
+
+test('V1.5.6 : CHAPITRE_PAGE export regex', () => {
+  assert.ok(CHAPTER_PAGE_FILENAME_REGEX instanceof RegExp);
+  assert.ok(CHAPTER_PAGE_FILENAME_REGEX.test('su-rm-salmon-000134-005.jxl'));
 });
 
 // ---------------------------------------------------------------------------

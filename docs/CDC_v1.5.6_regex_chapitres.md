@@ -14,21 +14,26 @@ Public   : Développeur / mainteneur
 --------------------------------------------------------------------------------
 
 BLOC A — FORMATS DE NOM DE FICHIER (COMICS)
-  A1. Trois formats sont acceptés dans les dossiers comics/img :
-        1) STANDARD : <nom>-<page4-6>.<ext>
-        2) PAGE_ID  : <id9>_p<page>-<nom>.<ext>
-        3) CHAPITRE : <id9>_<nom>-<chapitre3>-<page4-6>.<ext>
+  A1. Quatre formats sont acceptés dans les dossiers comics/img :
+        1) STANDARD      : <nom>-<page4-6>.<ext>
+        2) PAGE_ID       : <id9>_p<page>-<nom>.<ext>
+        3) CHAPITRE      : <id9>_<nom>-<chapitre3>-<page4-6>.<ext>
+        4) CHAPITRE_PAGE : <nom>-<page4-6>-<chapitre1-3>.<ext>
   A2. <id9> = exactement 9 chiffres. Il n'est JAMAIS utilisé comme clé
       métier, comme identifiant de comics, ni affiché à l'utilisateur.
   A3. <page4-6> = exactement 4, 5 ou 6 chiffres (règle STANDARD inchangée).
   A4. <page> du format PAGE_ID = entier positif ou zéro, sans zéro de tête :
       0, 1, 15, 498, 1024… valides ; 01, 001 interdits.
   A5. <chapitre3> = exactement 3 chiffres : 000..999 (ex. 009, 234).
+      Pour CHAPITRE_PAGE, <chapitre1-3> accepte 1 à 3 chiffres et est
+      normalisé sur 3 chiffres (5 → 005, 05 → 005, 005 → 005). Le nom
+      interne reste `<nom>~ch<chapitre3>` et fusionne avec le format
+      CHAPITRE id9 du même groupe.
   A6. Le préfixe `<id9>_` est un NAMESPACE RÉSERVÉ : si un nom commence
       par 9 chiffres + `_` et ne matche ni CHAPITRE ni PAGE_ID, il est
       ignoré (warning dans scan-warnings.log), sans fallback STANDARD.
   A7. Priorité de parsing (en cas de collision) :
-        CHAPITRE > PAGE_ID > STANDARD
+        CHAPITRE > PAGE_ID > CHAPITRE_PAGE > STANDARD
   A8. Normalisation lowercase du nom et de l'extension (inchangé).
   A9. Pour STANDARD et PAGE_ID, l'utilisateur voit uniquement <nom>.
   A10. Un nom interne unique est construit pour un chapitre :
@@ -108,7 +113,10 @@ CHAPITRE (priorité 1) :
 PAGE_ID (priorité 2) :
   ^(?<id>\d{9})_p(?<page>0|[1-9]\d*)-(?<name>.+)\.(?<ext>EXT)$
 
-STANDARD (priorité 3, inchangée) :
+CHAPITRE_PAGE (priorité 3, sans préfixe id9) :
+  ^(?<name>.+)-(?<page>\d{4,6})-(?<chapter>\d{1,3})\.(?<ext>EXT)$
+
+STANDARD (priorité 4, inchangée) :
   ^(?<name>.+)-(?<page>\d{4,6})\.(?<ext>EXT)$
 
 Garde namespace : /^\d{9}_/ → si aucun des deux nouveaux formats ne
@@ -120,6 +128,7 @@ Exemples valides :
   123456789_onepiece-009-0001.png  → name=onepiece~ch009, displayName=onepiece,
                                      chapter=9, chapterRaw=009, page=1
   987654321_my-series-234-12345.png→ group=my-series, chapter=234, page=12345
+  su-rm-salmon-000134-005.jxl      → group=su-rm-salmon, chapter=005, page=134
   mon-comics-2-0042.webp           → STANDARD inchangé
 
 Exemples rejetés :
@@ -187,7 +196,7 @@ Exemples rejetés :
   global ?from=all-comics (rétro-compat V1.5.5).
 
 3.5 Routes média
-  /media/:serie/:folder/:file accepte les 3 formats (parseFilename).
+  /media/:serie/:folder/:file accepte les 4 formats (parseFilename).
   La résolution realName/realFile passe par le nom interne du Store
   (ex. `foo~ch001`) et le numéro de page. Protection path traversal et
   contrôle admin-only inchangés.

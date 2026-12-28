@@ -133,13 +133,14 @@ Fichiers concernés (gitignored) :
 > pour la série virtuelle « All Comics » (V1.5.5)
 ### Règles de nommage (V1.5.6)
 
-Trois formats acceptés (priorité : CHAPITRE > PAGE_ID > STANDARD) :
+Quatre formats acceptés (priorité : CHAPITRE > PAGE_ID > CHAPITRE_PAGE > STANDARD) :
 
 | Format | Exemple | Règle |
 |---|---|---|
 | STANDARD | `comics_a-0001.png` | `%nom%-%page%.%ext%` — page sur 4, 5 ou 6 chiffres |
 | PAGE_ID | `123456789_p1-comics_b.png` | `<id9>_p<page>-<nom>.<ext>` — id = 9 chiffres, page sans zéro de tête (`0`, `1`, `15`, `498`) |
 | CHAPITRE | `123456789_comics_a-009-0001.png` | `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>` — chapitre = 3 chiffres (`009`, `234`) |
+| CHAPITRE_PAGE | `su-rm-salmon-000134-005.jxl` | `<nom>-<page4-6>-<chapitre1-3>.<ext>` — page puis chapitre (`005` = chapitre 5, normalisé `005`) |
 
 - L'`<id>` (9 chiffres) est ignoré techniquement et n'est jamais affiché.
 - Pour STANDARD et PAGE_ID, seul le `<nom>` est affiché à l'utilisateur.
@@ -423,8 +424,10 @@ MIT — voir LICENSE.
   sans zéro de tête : `0`, `1`, `15`, `498`). Seul `<nom>` est affiché.
 - Nouveau format chapitre `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>`
   (chapitre sur 3 chiffres : `009`, `234`).
-- Priorité de parsing : CHAPITRE > PAGE_ID > STANDARD. Le namespace
-  `<id9>_` est réservé (pas de fallback STANDARD ambigu).
+- Nouveau format chapitre sans id9 `<nom>-<page4-6>-<chapitre1-3>.<ext>`
+  (ex. `su-rm-salmon-000134-005.jxl` : chapitre 005, page 134).
+- Priorité de parsing : CHAPITRE > PAGE_ID > CHAPITRE_PAGE > STANDARD. Le
+  namespace `<id9>_` est réservé (pas de fallback STANDARD ambigu).
 - Formats STANDARD existants strictement inchangés.
 
 **Chapitres**

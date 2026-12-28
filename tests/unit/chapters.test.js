@@ -39,6 +39,12 @@ before(() => {
   // Chaîne sans comics de base (chapitres 005 puis 009)
   w('s1/comics/444444444_solo-005-0001.png');
   w('s1/comics/444444444_solo-009-0001.png');
+  // Nouveau format chapitre sans id9 : <nom>-<page>-<chapitre>
+  // + un chapitre du format existant sur le même groupe pour vérifier la fusion.
+  w('s1/comics/su-rm-salmon-000134-005.jxl');
+  w('s1/comics/su-rm-salmon-000135-005.jxl');
+  w('s1/comics/555555555_su-rm-salmon-005-000136.jxl');
+  w('s1/comics/su-rm-salmon-000001-006.jxl');
   // Dossier admin-only avec une série de chapitres
   w('s1/comics_admin/999999999_secret-001-0001.png');
   w('s1/comics_admin/999999999_secret-002-0001.png');
@@ -132,6 +138,27 @@ test('V1.5.6 scanner : chaîne sans comics de base → premier chapitre = premie
   assert.equal(c9.chapterPosition, 2);
   assert.equal(c9.previous, 'solo~ch005');
   assert.equal(c9.firstChapter, 'solo~ch005');
+});
+
+test('V1.5.6 scanner : chapitre sans id <nom>-<page>-<chapitre> fusionne avec le format id9', () => {
+  const comics = STORE.series.s1.comics;
+  const ch5 = comics.find((c) => c.name === 'su-rm-salmon~ch005');
+  assert.ok(ch5);
+  assert.equal(ch5.displayName, 'su-rm-salmon');
+  assert.equal(ch5.chapterGroup, 'su-rm-salmon');
+  assert.equal(ch5.isChapter, true);
+  assert.equal(ch5.chapter, 5);
+  assert.equal(ch5.chapterRaw, '005');
+  assert.deepEqual(ch5.pages.map((p) => p.num), [134, 135, 136]);
+
+  const ch6 = comics.find((c) => c.name === 'su-rm-salmon~ch006');
+  assert.ok(ch6);
+  assert.equal(ch6.chapter, 6);
+  assert.deepEqual(ch6.pages.map((p) => p.num), [1]);
+  assert.equal(ch5.chapterPosition, 1);
+  assert.equal(ch5.next, 'su-rm-salmon~ch006');
+  assert.equal(ch6.previous, 'su-rm-salmon~ch005');
+  assert.equal(ch5.hasChapterSeries, true);
 });
 
 test('V1.5.6 scanner : comic isolé → pas de série de chapitres', () => {
