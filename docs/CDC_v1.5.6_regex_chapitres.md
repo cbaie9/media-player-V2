@@ -21,8 +21,8 @@ BLOC A — FORMATS DE NOM DE FICHIER (COMICS)
   A2. <id9> = exactement 9 chiffres. Il n'est JAMAIS utilisé comme clé
       métier, comme identifiant de comics, ni affiché à l'utilisateur.
   A3. <page4-6> = exactement 4, 5 ou 6 chiffres (règle STANDARD inchangée).
-  A4. <page> du format PAGE_ID = entier positif sans zéro de tête :
-      1, 15, 498, 1024… valides ; 0, 01, 001 interdits.
+  A4. <page> du format PAGE_ID = entier positif ou zéro, sans zéro de tête :
+      0, 1, 15, 498, 1024… valides ; 01, 001 interdits.
   A5. <chapitre3> = exactement 3 chiffres : 000..999 (ex. 009, 234).
   A6. Le préfixe `<id9>_` est un NAMESPACE RÉSERVÉ : si un nom commence
       par 9 chiffres + `_` et ne matche ni CHAPITRE ni PAGE_ID, il est
@@ -106,7 +106,7 @@ CHAPITRE (priorité 1) :
   ^(?<id>\d{9})_(?<name>.+)-(?<chapter>\d{3})-(?<page>\d{4,6})\.(?<ext>EXT)$
 
 PAGE_ID (priorité 2) :
-  ^(?<id>\d{9})_p(?<page>[1-9]\d*)-(?<name>.+)\.(?<ext>EXT)$
+  ^(?<id>\d{9})_p(?<page>0|[1-9]\d*)-(?<name>.+)\.(?<ext>EXT)$
 
 STANDARD (priorité 3, inchangée) :
   ^(?<name>.+)-(?<page>\d{4,6})\.(?<ext>EXT)$
@@ -126,7 +126,6 @@ Exemples rejetés :
   12345678_p1-foo.png              → id 8 chiffres
   1234567890_p1-foo.png            → id 10 chiffres
   123456789_p01-foo.png            → zéro de tête page
-  123456789_p0-foo.png             → page 0
   123456789_foo-01-0001.png        → chapitre 2 chiffres
   123456789_foo-001-001.png        → page 3 chiffres
   123456789_foo-0001.png           → namespace id9_ réservé (pas de fallback)

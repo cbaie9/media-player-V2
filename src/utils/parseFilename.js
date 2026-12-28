@@ -15,7 +15,7 @@ const {
  *
  * V1.5.6 — trois formats acceptés (ordre de priorité strict) :
  *   1. CHAPITRE  : <id9>_<nom>-<chapitre3>-<page4-6>.<ext>
- *   2. PAGE_ID   : <id9>_p<page>-<nom>.<ext>   (page sans zéro de tête)
+ *   2. PAGE_ID   : <id9>_p<page>-<nom>.<ext>   (page entière sans zéro de tête, 0 accepté)
  *   3. STANDARD  : <nom>-<page4-6>.<ext>
  *
  * Le préfixe `<id9>_` est RÉSERVÉ aux deux nouveaux formats : si un nom
@@ -27,7 +27,7 @@ const FILENAME_REGEX = new RegExp(
 );
 
 const PAGED_FILENAME_REGEX = new RegExp(
-  `^(?<id>\\d{9})_p(?<page>[1-9]\\d*)-(?<name>.+)\\.(?<ext>${EXT_ALTERNATION})$`
+  `^(?<id>\\d{9})_p(?<page>0|[1-9]\\d*)-(?<name>.+)\\.(?<ext>${EXT_ALTERNATION})$`
 );
 
 const CHAPTER_FILENAME_REGEX = new RegExp(

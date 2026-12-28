@@ -51,10 +51,19 @@ test('V1.5.6 : PAGE_ID rejette id ≠ 9 chiffres', () => {
   assert.equal(parseFilename('1234567890_p1-foo.png'), null);
 });
 
+test('V1.5.6 : PAGE_ID accepte page 0', () => {
+  const r = parseFilename('123456789_p0-foo.png');
+  assert.deepEqual(r, {
+    name: 'foo',
+    page: 0,
+    pageRaw: '0',
+    ext: 'png',
+  });
+});
+
 test('V1.5.6 : PAGE_ID rejette zéro de tête sur la page', () => {
   assert.equal(parseFilename('123456789_p01-foo.png'), null);
   assert.equal(parseFilename('123456789_p001-foo.png'), null);
-  assert.equal(parseFilename('123456789_p0-foo.png'), null);
 });
 
 test('V1.5.6 : PAGE_ID rejette _p manquant / nom vide / ext invalide', () => {

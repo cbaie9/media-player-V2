@@ -138,7 +138,7 @@ Trois formats acceptés (priorité : CHAPITRE > PAGE_ID > STANDARD) :
 | Format | Exemple | Règle |
 |---|---|---|
 | STANDARD | `comics_a-0001.png` | `%nom%-%page%.%ext%` — page sur 4, 5 ou 6 chiffres |
-| PAGE_ID | `123456789_p1-comics_b.png` | `<id9>_p<page>-<nom>.<ext>` — id = 9 chiffres, page sans zéro de tête (`1`, `15`, `498`) |
+| PAGE_ID | `123456789_p1-comics_b.png` | `<id9>_p<page>-<nom>.<ext>` — id = 9 chiffres, page sans zéro de tête (`0`, `1`, `15`, `498`) |
 | CHAPITRE | `123456789_comics_a-009-0001.png` | `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>` — chapitre = 3 chiffres (`009`, `234`) |
 
 - L'`<id>` (9 chiffres) est ignoré techniquement et n'est jamais affiché.
@@ -420,7 +420,7 @@ MIT — voir LICENSE.
 
 **Formats de nommage**
 - Nouveau format `<id9>_p<page>-<nom>.<ext>` (id 9 chiffres ignoré, page
-  sans zéro de tête : `1`, `15`, `498`). Seul `<nom>` est affiché.
+  sans zéro de tête : `0`, `1`, `15`, `498`). Seul `<nom>` est affiché.
 - Nouveau format chapitre `<id9>_<nom>-<chapitre3>-<page4-6>.<ext>`
   (chapitre sur 3 chiffres : `009`, `234`).
 - Priorité de parsing : CHAPITRE > PAGE_ID > STANDARD. Le namespace
